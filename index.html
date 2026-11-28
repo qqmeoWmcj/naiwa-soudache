@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#F3ECDC" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="奶蛙搜打撤 · 摸鱼歪汇城 300m H5" />
+    <meta property="og:description" content="300m 暖纸手绘搜打撤 + 无尽深渊双模式：可进室内、泳池划水、手机端自动锁敌！" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23FFB608' stroke='%23231E16' stroke-width='4'/%3E%3Cellipse cx='32' cy='43' rx='13' ry='10' fill='%23F3E2C6'/%3E%3Ccircle cx='23' cy='23' r='5.5' fill='%231BC173' stroke='%23231E16' stroke-width='2'/%3E%3Ccircle cx='41' cy='23' r='5.5' fill='%231BC173' stroke='%23231E16' stroke-width='2'/%3E%3Ccircle cx='23.5' cy='23' r='2.5' fill='%23000'/%3E%3Ccircle cx='40.5' cy='23' r='2.5' fill='%23000'/%3E%3C/svg%3E" />
+    <meta name="description" content="暖纸手绘等距微缩街区双模式 H5 游戏：搜打撤仓库战备摸金 + 无尽闯关层间商店！" />
+    <title>奶蛙搜打撤 · 奶蛙异常区 H5</title>
+  </head>
+  <body>
+    <main class="game-shell" id="game-shell" aria-label="奶蛙异常区游戏">
+      <div class="world" id="world"></div>
+      <div class="world-vignette" id="world-vignette" aria-hidden="true"></div>
+      <!-- 暴走弹窗怪糊脸牛皮癣广告层 -->
+      <div class="popup-spam-layer" id="popup-spam-layer" aria-live="off"></div>
+
+      <!-- ===================== 开局简报大厅（搜打撤 + 无尽闯关 双模式） ===================== -->
+      <section class="start-screen" id="start-screen">
+        <div class="start-copy">
+          <div class="editorial-tag"><span>GUA-CITY · 摸鱼歪汇城 300m 六大分区</span><b id="lobby-tag">战备摸金 / 无尽深渊</b></div>
+          <h1>奶蛙<span>异常区</span></h1>
+
+          <!-- M1 奶蛙宇宙出战角色立绘名片（一键切换角色/动作/皮肤） -->
+          <button class="hero-roster-strip" id="lobby-hero-btn" type="button" title="打开奶蛙宇宙角色与皮肤衣柜">
+            <img class="hero-strip-art" id="lobby-hero-img" src="./assets/art/char_naiwa_idle.webp" alt="当前出战角色" />
+            <div class="hero-strip-meta">
+              <div class="hero-strip-top"><strong id="lobby-hero-name">奶蛙</strong><em id="lobby-hero-skin">原味大金蛙</em></div>
+              <small id="lobby-hero-passive">弹力大肚：肚皮弹反范围 +28% · Z 捧腹大笑回狂热</small>
+            </div>
+            <span class="hero-strip-cta">换角色/皮肤 →</span>
+          </button>
+
+          <!-- 双核心玩法切换栏 -->
+          <div class="gamemode-tabs" id="gamemode-tabs" role="tablist" aria-label="选择游戏模式">
+            <button class="gm-tab active" type="button" data-gm="extraction" role="tab" aria-selected="true">
+              <strong>搜打撤模式</strong>
+              <small>仓库带装入局 · 摸金撤离</small>
+            </button>
+            <button class="gm-tab endless" type="button" data-gm="endless" role="tab" aria-selected="false">
+              <strong>无尽闯关模式</strong>
+              <small>简装开局 · 层间商店买枪</small>
+            </button>
+          </div>
+
+          <!-- 搜打撤气候选择（仅搜打撤模式显示） -->
+          <div id="extraction-lobby-block">
+            <div class="mode-picker" id="mode-picker" role="radiogroup" aria-label="选择行动气候">
+              <button class="mode-pill active" type="button" data-mode="spring">
+                <strong>春·翘班晴朗</strong>
+                <small>×1.0 标准撤离</small>
+              </button>
+              <button class="mode-pill" type="button" data-mode="rain">
+                <strong>夏·淋成落汤蛙</strong>
+                <small>×1.15 雨声降噪</small>
+              </button>
+              <button class="mode-pill nianli" type="button" data-mode="nianli">
+                <strong>狂欢蹦迪·夜</strong>
+                <small>×1.40 彩门大金</small>
+              </button>
+            </div>
+            <p class="mode-desc" id="mode-desc">视野通透，满街珊瑚木棉与紫荆盛开；入场将携带你在【仓库与改枪台】配置的武器、配件与补给。</p>
+          </div>
+
+          <!-- 无尽闯关说明卡（仅无尽模式显示） -->
+          <div id="endless-lobby-block" hidden>
+            <p class="mode-desc endless-desc">
+              <strong>独立肉鸽闯关：</strong>每局固定从<strong>普通泡泡枪 + 普通拍拍掌</strong>起手，逐层清剿 6 类异常体赚金币，层间商店自由买吸管炮/爆竹筒、升传说金与买肉鸽强化！通关与战绩自动折算为仓库资金，绝不损耗仓库战备。
+            </p>
+          </div>
+
+          <!-- 当前出击武备预览 -->
+          <div class="arsenal-preview" id="arsenal-preview" aria-label="本局出击武备">
+            <div class="arsenal-chip" data-preview-wp="0"><i data-svg="bubble_pistol"></i><span>1 泡泡枪</span><em class="pre-tag">普通</em></div>
+            <div class="arsenal-chip" data-preview-wp="1"><i data-svg="mega_slap"></i><span>2 拍拍掌</span><em class="pre-tag">普通</em></div>
+            <div class="arsenal-chip locked" data-preview-wp="2"><i data-svg="glitch_beam"></i><span>3 吸管炮</span><em class="pre-tag">待购</em></div>
+            <div class="arsenal-chip locked" data-preview-wp="3"><i data-svg="lychee_mortar"></i><span>4 爆竹筒</span><em class="pre-tag">待购</em></div>
+          </div>
+
+          <div class="start-cta-row">
+            <button class="button primary start-button" id="start-button">带入战备 · 开始搜打撤 <span>→</span></button>
+            <button class="button stash-cta" id="stash-button" type="button">
+              <strong>仓库 / 改枪台</strong>
+              <small id="stash-cta-sub">¥ 600 · 待卖 0</small>
+            </button>
+          </div>
+
+          <div class="menu-links">
+            <button class="button secondary safehouse-entry-btn" id="safehouse-button" type="button">
+              悬赏 & 安全屋 <span class="bounty-pill" id="lobby-bounty-badge">0/4 金</span>
+            </button>
+            <button class="button secondary" id="bestiary-button">藏品与图鉴 <span id="archive-summary">0/19 · 0/6</span></button>
+            <button class="button secondary" id="lobby-settings-btn" type="button">键位与设置</button>
+            <div class="best-run" id="best-run">最佳撤离 <b>暂无</b></div>
+            <div class="best-run" id="best-endless">最高无尽 <b>0 层</b></div>
+            <div class="best-run bank-pill" id="total-bank">资金 <b>¥ 600</b></div>
+          </div>
+
+          <div class="menu-foot">
+            <div><strong id="lobby-keybind-line1">WASD · J开火 · T换弹 · Z捧腹/X思考/V一瞥 · M全景</strong><span id="lobby-keybind-line2">换弹金区点开火=过载 · Space弹反 · Q千斤坠 · E互动</span></div>
+            <button id="sound-toggle" class="sound-toggle active" aria-label="声音开关">声音 开</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 局内暖纸编辑风 HUD ===================== -->
+      <section class="hud" id="hud" aria-live="polite">
+        <div class="hud-top-left">
+          <div class="hud-card health-card">
+            <div class="portrait" id="portrait" aria-hidden="true">
+              <img class="portrait-art-img" id="portrait-img" src="./assets/art/char_naiwa_idle.webp" alt="角色头像" />
+            </div>
+            <div class="health-info">
+              <div class="health-label"><strong id="hud-char-name">奶蛙</strong><span id="health-status">状态良好</span></div>
+              <div class="health-value"><span id="health-value">100</span><span id="health-max"> / 100</span><em class="buff-tags" id="buff-tags"></em></div>
+              <div class="meter segmented"><i id="health-fill"></i></div>
+            </div>
+          </div>
+
+          <div class="zone-pill" id="zone-pill">
+            <i class="zone-dot" id="zone-dot"></i>
+            <span id="zone-name">Zone 1 · 吃土南街干饭巷</span>
+            <b id="alert-caption">低危</b>
+          </div>
+
+          <div class="combo-banner" id="combo-banner" hidden>
+            <span class="combo-grade" id="combo-grade">S</span>
+            <div class="combo-copy">
+              <strong id="combo-count">12 HIT</strong>
+              <small id="combo-buff">狂热拍击 · 攻速+16%</small>
+              <i class="combo-timer-bar"><em id="combo-timer-fill"></em></i>
+            </div>
+          </div>
+
+          <div class="charm-strip" id="charm-strip" aria-label="已装备异常挂件"></div>
+        </div>
+
+        <!-- 顶中：搜打撤倒计时 / 无尽层数与局内金币 -->
+        <div class="center-top-stack">
+          <div class="hud-card timer-card">
+            <div class="timer-top">
+              <strong id="timer">03:00</strong>
+              <span class="mode-badge" id="hud-mode-badge">春·晴朗 ×1.0</span>
+            </div>
+            <div class="alert-row" id="alert-row">
+              <b id="alert-label">警戒</b>
+              <div class="meter alert-meter" id="alert-meter-wrap">
+                <i id="alert-fill"></i>
+                <em class="alert-threshold" title="65% 触发高警戒拦截"></em>
+              </div>
+              <span id="alert-percent">6%</span>
+            </div>
+          </div>
+          <div class="wave-banner" id="wave-banner" hidden role="alert">
+            <span class="wave-dot" aria-hidden="true">!</span>
+            <strong id="wave-banner-text">异常波次逼近</strong>
+          </div>
+        </div>
+
+        <!-- 右上角：背包(B) + 全景(M) + 暂停 -->
+        <div class="hud-top-right">
+          <button class="hud-card bag-card bag-trigger" id="bag-trigger" type="button" title="打开装备与背包 (B)">
+            <div>
+              <span class="bag-head" id="bag-head-label">背包(B) <em class="keycard-chip" id="keycard-chip" hidden><i data-svg="keycard"></i><b id="keycard-num">×0</b></em></span>
+              <strong id="bag-slots">0 / 6</strong>
+              <small id="bag-value">估值 ¥ 0</small>
+            </div>
+            <div class="bag-right-col">
+              <div class="slot-dots" id="slot-dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <span class="safe-chip" id="safe-chip"><i data-svg="safe_pouch"></i><b id="safe-chip-text">0/1</b></span>
+            </div>
+          </button>
+
+          <div class="top-utility-btns">
+            <button class="util-btn" id="map-toggle-btn" type="button" title="切换 300m 全城战术地图">
+              <i data-svg="tactical_map"></i><span id="map-toggle-label">全景(M)</span>
+            </button>
+            <button class="util-btn pause-btn" id="pause-button" type="button" aria-label="暂停">Ⅱ</button>
+          </div>
+        </div>
+
+        <!-- 搜打撤鉴定条 & 出货大金揭晓弹窗（已抬高绝不遮挡 F 补给钮） -->
+        <div class="search-reveal-host" id="search-reveal-host" aria-live="assertive">
+          <div class="search-card" id="search-card" hidden>
+            <div class="search-mystery">?</div>
+            <div class="search-meta">
+              <strong id="search-title">正在翻找物资箱…</strong>
+              <div class="search-bar"><i id="search-fill"></i></div>
+            </div>
+          </div>
+          <div class="loot-reveal-card" id="loot-reveal-card" hidden>
+            <i class="reveal-sheen" aria-hidden="true"></i>
+            <div class="reveal-icon" id="reveal-icon"></div>
+            <div class="reveal-info">
+              <div class="reveal-tags"><span class="rarity-pill" id="reveal-rarity">传说大金</span><b id="reveal-value">¥ 2,880</b></div>
+              <strong id="reveal-name">蹦迪发光金狮头</strong>
+              <small id="reveal-desc">已收入背包 · 按 G 快塞护肚安全袋</small>
+            </div>
+            <button class="reveal-safe-btn" id="reveal-quick-safe" type="button" hidden>塞安全袋(G)</button>
+          </div>
+        </div>
+
+        <div class="hud-bottom-left">
+          <div class="joystick" id="joystick" aria-label="移动摇杆">
+            <div class="joystick-knob" id="joystick-knob"></div>
+            <span>WASD / 摇杆</span>
+          </div>
+          <button class="radar-card" id="radar-card" type="button" title="点击切换 M 全景战术地图">
+            <div class="radar-ring" id="radar-ring">
+              <i class="radar-sweep"></i>
+              <i class="radar-player"></i>
+              <div class="radar-exits" id="radar-exits"></div>
+              <div class="radar-enemies" id="radar-enemies"></div>
+            </div>
+            <span id="radar-label">最近撤离</span>
+          </button>
+          <div class="emote-bar" role="group" aria-label="角色经典动作">
+            <button class="emote-btn" id="btn-emote-laugh" type="button" title="捧腹大笑：嘲讽周围敌人并恢复狂热！"><b data-bind-key="emote_laugh">Z</b><span>捧腹</span><em id="cd-emote-laugh"></em></button>
+            <button class="emote-btn" id="btn-emote-think" type="button" title="疑问思考：扫描附近大箱（奶康震晕敌人！）"><b data-bind-key="emote_think">X</b><span>思考</span><em id="cd-emote-think"></em></button>
+            <button class="emote-btn" id="btn-emote-glimpse" type="button" title="惊鸿一瞥：回眸吓退小怪并短提移速！"><b data-bind-key="emote_glimpse">V</b><span>一瞥</span><em id="cd-emote-glimpse"></em></button>
+          </div>
+        </div>
+
+        <div class="right-controls">
+          <div class="lock-controls" id="lock-controls">
+            <button class="lock-pill" id="btn-auto-lock" type="button" title="手机端/触控默认开启，可随时一键开关自动锁敌">
+              <span class="lock-dot"></span>
+              <b id="auto-lock-label">锁敌: 自动</b>
+            </button>
+            <button class="lock-pill cycle" id="btn-cycle-lock" type="button" hidden title="切换下一个自动锁定的敌人">
+              <span>切目标</span>
+            </button>
+          </div>
+          <div class="tactical-bar">
+            <button class="reload-chip" id="reload-chip" type="button" title="手动换弹 · 换弹金区点开火触发完美换弹">
+              <strong id="ammo-readout">14 / 14</strong>
+              <small id="ammo-hint">T 换弹</small>
+            </button>
+            <div class="supply-pills" role="group" aria-label="快捷补给">
+              <button class="supply-pill" id="btn-soda" type="button" title="回32血 + 8秒免伤泡盾">
+                <b data-bind-key="soda">F</b><i data-svg="soda"></i><em id="soda-count">1</em>
+              </button>
+              <button class="supply-pill" id="btn-mint" type="button" title="降25%警戒 + 解减速疾跑">
+                <b data-bind-key="mint">R</b><i data-svg="mint"></i><em id="mint-count">1</em>
+              </button>
+            </div>
+            <div class="weapon-switcher" id="weapon-switcher" role="group" aria-label="四武器切换">
+              <button class="weapon-pill active" type="button" data-weapon="0"><b data-bind-key="wp_1">1</b><i data-svg="bubble_pistol"></i><span>泡泡</span><em class="wp-dur"></em></button>
+              <button class="weapon-pill" type="button" data-weapon="1"><b data-bind-key="wp_2">2</b><i data-svg="mega_slap"></i><span>拍掌</span><em class="wp-dur"></em></button>
+              <button class="weapon-pill locked" type="button" data-weapon="2"><b data-bind-key="wp_3">3</b><i data-svg="glitch_beam"></i><span>吸管</span><em class="wp-dur">锁</em></button>
+              <button class="weapon-pill locked" type="button" data-weapon="3"><b data-bind-key="wp_4">4</b><i data-svg="lychee_mortar"></i><span>爆竹</span><em class="wp-dur">锁</em></button>
+            </div>
+          </div>
+
+          <div class="action-cluster">
+            <button class="button interact-action" id="interact-button" hidden>
+              <span class="action-symbol" data-bind-key="interact">E</span>
+              <span><b id="interact-label">长按搜刮</b><small id="interact-hint">按住读条</small></span>
+            </button>
+            <button class="button ult-action" id="ult-button" type="button" title="狂热满 100% 释放【嘎嘎千斤坠】">
+              <i data-svg="ultimate_slam"></i>
+              <small id="ult-pct">15%</small>
+              <em class="ult-key" data-bind-key="ult">Q</em>
+            </button>
+            <button class="button dash-action" id="dash-button" type="button"><span>↗</span><small id="dash-cooldown">闪身</small></button>
+            <button class="button fire-action" id="fire-button" type="button"><span>开火</span><small id="fire-weapon-name">泡泡枪</small></button>
+          </div>
+        </div>
+
+        <div class="overview-hint" id="overview-hint" hidden>全景战术地图模式 · 再按 <b data-bind-key="map">M</b> 或点右上角返回战斗镜头</div>
+        <div class="toast" id="toast" role="status"></div>
+      </section>
+
+      <!-- ===================== 仓库、改枪台、军械采购、悬赏安全屋与设施升级弹窗 ===================== -->
+      <section class="modal-screen stash-screen" id="stash-screen" aria-label="仓库与军械库" hidden>
+        <div class="modal-card stash-modal-card">
+          <div class="modal-head stash-modal-head">
+            <div class="stash-head-top">
+              <div>
+                <div class="editorial-tag"><span>WAREHOUSE · GUNSMITH · SAFEHOUSE</span><b id="stash-cash-badge">仓库资金 ¥ 600</b></div>
+                <h2>歪汇地下仓库与战备中心</h2>
+              </div>
+              <button class="close-button" id="close-stash" aria-label="关闭仓库">×</button>
+            </div>
+            <div class="archive-tabs stash-tabs-wrap" role="tablist">
+              <button class="tab-pill active" id="tab-stash-loadout" type="button">出击配装</button>
+              <button class="tab-pill" id="tab-stash-roster" type="button">角色/皮肤</button>
+              <button class="tab-pill" id="tab-stash-gunsmith" type="button">改枪台</button>
+              <button class="tab-pill" id="tab-stash-armory" type="button">军械采购</button>
+              <button class="tab-pill" id="tab-stash-safehouse" type="button">悬赏/安全屋<em class="tab-badge" id="tab-bounty-badge" hidden>0</em></button>
+              <button class="tab-pill" id="tab-stash-upgrade" type="button">仓库升级</button>
+            </div>
+          </div>
+
+          <!-- Tab: 奶蛙宇宙角色 & 皮肤衣柜（M1） -->
+          <div id="panel-stash-roster" class="stash-panel" hidden>
+            <p class="stash-tip"><strong>奶蛙宇宙角色 & 动作衣柜：</strong>4 位角色各有专属实战被动！点右侧动作按钮可直接试演<strong>捧腹大笑 / 疑问思考 / 惊鸿一瞥</strong>。</p>
+            <div class="roster-layout">
+              <div class="roster-left">
+                <div class="panel-tag">选择出战主角（一次解锁永久通用）</div>
+                <div class="roster-char-list" id="roster-char-list"></div>
+              </div>
+              <div class="roster-right">
+                <div class="roster-stage">
+                  <div class="roster-art-box" id="roster-art-box">
+                    <img id="roster-stage-img" src="./assets/art/char_naiwa_idle.webp" alt="角色大立绘" />
+                    <canvas id="roster-3d-canvas" width="320" height="320" aria-label="360度3D骨骼互动展台" hidden></canvas>
+                    <span class="roster-3d-tip" id="roster-3d-tip">360° 可拖拽旋转</span>
+                  </div>
+                  <div class="roster-stage-info">
+                    <div class="roster-stage-title"><strong id="roster-stage-name">奶蛙</strong><span id="roster-stage-badge">出战中</span></div>
+                    <small id="roster-stage-role">弹力大肚 · 均衡弹反大师</small>
+                    <p id="roster-stage-passive">Space 肚皮弹反判定范围 +28%，按 Z 捧腹大笑额外恢复 +6% 狂热！</p>
+                    <div class="roster-stats-row" id="roster-stats-row"></div>
+                    <div class="roster-emote-demo">
+                      <span>3D 独立动作试演：</span>
+                      <button class="mini-btn safe active" type="button" data-demo-emote="Idle">待机</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Walk">走路</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Run">奔跑</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Dash">冲刺</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Attack">攻击</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Swim">划水</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Laugh">捧腹大笑</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Think">疑问思考</button>
+                      <button class="mini-btn safe" type="button" data-demo-emote="Glimpse">惊鸿一瞥</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel-tag" style="margin-top: 10px;">该角色专属皮肤衣柜</div>
+                <div class="roster-skins-grid" id="roster-skins-grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 1: 出击配装 -->
+          <div id="panel-stash-loadout" class="stash-panel">
+            <p class="stash-tip">普通搜打撤将带入下方战备与三槽改装件：<strong>成功撤离全额保留并可带回新武器；阵亡丢失带入的消耗品与高阶涂装</strong>（基础备份与已买改枪配件永久保留！）。</p>
+            <div class="panel-tag">当前出击武器库（含已装战术配件）</div>
+            <div class="stash-weapon-grid" id="stash-loadout-weapons"></div>
+
+            <div class="panel-tag" style="margin-top: 10px;">随身带入补给配置（从仓库库存勾选带入）</div>
+            <div class="stash-supply-grid" id="stash-loadout-supplies"></div>
+
+            <div class="stash-foot-bar">
+              <span id="stash-loadout-summary">当前设施：背包 6 格 · 安全袋 1 格 · 最大血量 100</span>
+              <button class="button primary small-btn" id="stash-launch-btn" type="button">以此战备立即出击 →</button>
+            </div>
+          </div>
+
+          <!-- Tab 2: 改枪工作台（三槽战术改装 + 实时数值对比） -->
+          <div id="panel-stash-gunsmith" class="stash-panel" hidden>
+            <p class="stash-tip"><strong>三槽战术改装：</strong>配件一次买断<strong>永久入库、全武器通用、阵亡绝不丢失</strong>！为不同武器搭配破盾、极速换弹或暴击吸血组件。</p>
+            <div class="gunsmith-layout">
+              <div class="gunsmith-left">
+                <div class="panel-tag">选择要改装的武器</div>
+                <div class="gunsmith-wp-list" id="gunsmith-weapon-list"></div>
+                <div class="gunsmith-preview-box" id="gunsmith-preview-box">
+                  <div class="gunsmith-hero-art" id="gunsmith-hero-art"></div>
+                  <div class="gunsmith-hero-meta">
+                    <strong id="gunsmith-hero-name">啵啵泡泡枪</strong>
+                    <small id="gunsmith-hero-tier">普通 · 已装 0/3 配件</small>
+                    <div class="gunsmith-stat-bars" id="gunsmith-stat-bars"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="gunsmith-right" id="gunsmith-slots-wrap"></div>
+            </div>
+          </div>
+
+          <!-- Tab 3: 军械采购 -->
+          <div id="panel-stash-armory" class="stash-panel" hidden>
+            <div class="panel-tag">武器解锁与高阶采购（当前 <b id="armory-lv-label">军械库 Lv.1</b> · 升级设施解锁紫/金枪）</div>
+            <div class="armory-shop-grid" id="armory-weapons-grid"></div>
+            <div class="panel-tag" style="margin-top: 10px;">战术补给与防弹护具采购</div>
+            <div class="armory-shop-grid" id="armory-supplies-grid"></div>
+          </div>
+
+          <!-- Tab 4: 奶蛙安全屋大金展柜 + 歪汇悬赏委托板 -->
+          <div id="panel-stash-safehouse" class="stash-panel" hidden>
+            <div class="safehouse-head-bar">
+              <div class="panel-tag" style="margin:0;">奶蛙安全屋 · 传说大金实体展柜（点击已展大金互动炫耀！）</div>
+              <span class="safehouse-bonus-pill" id="safehouse-bonus-pill">已展 0/4 · 全模式赏金 +0%</span>
+            </div>
+            <div class="safehouse-stage">
+              <div class="safehouse-frog-host" id="safehouse-frog-host">
+                <svg class="safehouse-frog-svg" viewBox="0 0 80 86" width="66" height="70" aria-hidden="true">
+                  <path d="M27 68 L25 79 L15 82 C19 84 28 83 32 80 L32 69 Z" fill="#7A6647" stroke="#231E16" stroke-width="2.2" stroke-linejoin="round"/>
+                  <path d="M53 68 L55 79 L65 82 C61 84 52 83 48 80 L48 69 Z" fill="#7A6647" stroke="#231E16" stroke-width="2.2" stroke-linejoin="round"/>
+                  <path d="M40 7 C32 7 28.5 13 27 21 C23.5 29 14.5 37 14 50 C13.5 63 23 71 40 71 C57 71 66.5 63 66 50 C65.5 37 56.5 29 53 21 C51.5 13 48 7 40 7 Z" fill="#FFB608" stroke="#231E16" stroke-width="2.8" stroke-linejoin="round"/>
+                  <ellipse cx="40" cy="49" rx="16.5" ry="15" fill="#F3E2C6"/>
+                  <path d="M16 44 C19 48 25 50 28 49 C29.5 52 27 56 21 55 C16 54 14 49 16 44 Z" fill="#5A4D3C" stroke="#231E16" stroke-width="2"/>
+                  <path d="M64 44 C61 48 55 50 52 49 C50.5 52 53 56 59 55 C64 54 66 49 64 44 Z" fill="#5A4D3C" stroke="#231E16" stroke-width="2"/>
+                  <circle cx="31.5" cy="18.5" r="5.5" fill="#1BC173" stroke="#231E16" stroke-width="2.2"/>
+                  <circle cx="48.5" cy="18.5" r="5.5" fill="#1BC173" stroke="#231E16" stroke-width="2.2"/>
+                  <circle cx="32" cy="18.5" r="2.6" fill="#000000"/>
+                  <circle cx="48" cy="18.5" r="2.6" fill="#000000"/>
+                  <circle cx="38.2" cy="21.2" r="1.1" fill="#231E16"/>
+                  <circle cx="41.8" cy="21.2" r="1.1" fill="#231E16"/>
+                  <path id="safehouse-frog-mouth" d="M32 25.5 Q40 31.5 48 25.5" fill="none" stroke="#231E16" stroke-width="2.6" stroke-linecap="round"/>
+                </svg>
+                <div class="safehouse-speech" id="safehouse-speech">摸出传说大金带回来，我就摆上红绒展台！每摆 1 件永久 +3% 赏金！</div>
+              </div>
+              <div class="pedestal-grid" id="safehouse-pedestals"></div>
+            </div>
+
+            <div class="panel-tag" style="margin-top: 12px;">歪汇悬赏委托板（3 条活跃 · 领奖后自动刷新下一单）</div>
+            <div class="bounty-grid" id="bounty-list"></div>
+          </div>
+
+          <!-- Tab 5: 仓库与设施升级 -->
+          <div id="panel-stash-upgrade" class="stash-panel" hidden>
+            <div class="panel-tag">基地与仓库设施升级（永久生效）</div>
+            <div class="facility-grid" id="facility-grid"></div>
+            <div class="stash-loot-head">
+              <div class="panel-tag" style="margin:0;">仓库待变现藏品（<span id="stash-loot-count">0 件</span> · 总估值 <b id="stash-loot-val">¥ 0</b>）</div>
+              <button class="button primary small-btn" id="sell-all-stash-btn" type="button">一键全部变现</button>
+            </div>
+            <div class="stash-loot-list" id="stash-loot-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 无尽闯关：层间补给商店弹窗 ===================== -->
+      <section class="modal-screen endless-shop-screen" id="endless-shop-screen" aria-label="无尽层间商店" hidden>
+        <div class="modal-card endless-shop-card">
+          <div class="modal-head">
+            <div>
+              <div class="editorial-tag"><span id="eshop-floor-tag">FLOOR 1 CLEARED</span><b id="eshop-gold-badge">局内金币 ¥ 220</b></div>
+              <h2>歪汇层间黑市商店</h2>
+            </div>
+            <div class="eshop-hp-pill" id="eshop-hp-pill">血量 100 / 100</div>
+          </div>
+
+          <div class="panel-tag">武器解锁与升阶（无尽局内永久无限耐久！）</div>
+          <div class="eshop-grid" id="eshop-weapons"></div>
+
+          <div class="eshop-perk-head">
+            <div class="panel-tag" style="margin:0;">随机肉鸽强化词条</div>
+            <button class="button secondary small-btn" id="eshop-reroll-btn" type="button">刷新词条 (¥ 40)</button>
+          </div>
+          <div class="eshop-grid three" id="eshop-perks"></div>
+
+          <div class="panel-tag" style="margin-top: 8px;">急救与补给</div>
+          <div class="eshop-grid three" id="eshop-supplies"></div>
+
+          <div class="eshop-actions">
+            <button class="button secondary" id="eshop-cashout-btn" type="button">见好就收 · 折算仓库资金</button>
+            <button class="button primary" id="eshop-next-btn" type="button">深入第 2 层 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 局内随身装备 + 网格背包弹窗 (B) ===================== -->
+      <section class="modal-screen bag-screen" id="bag-screen" aria-label="装备与搜刮背包" hidden>
+        <div class="modal-card bag-modal-card">
+          <div class="modal-head">
+            <div>
+              <div class="editorial-tag"><span>TACTICAL RIG · PRESS B</span><b id="bag-safe-cap-tag">护肚袋阵亡保底</b></div>
+              <h2>随身武备与摸金背包</h2>
+            </div>
+            <button class="close-button" id="close-bag" aria-label="关闭背包">×</button>
+          </div>
+          <div class="bag-modal-layout">
+            <div class="rig-left-col">
+              <div class="panel-tag"><i data-svg="safe_pouch"></i> 护肚安全袋（<span id="modal-safe-count">0/1</span> · 阵亡不丢）</div>
+              <div id="safe-pouch-slot" class="safe-pouch-slot empty">尚未锁入贵重藏品（可拖入）</div>
+              <button class="button primary small-btn" id="auto-safe-btn" type="button">一键保护最贵大金</button>
+
+              <div class="panel-tag" style="margin-top: 10px;">随身武器库（换弹金区点开火完美过载）</div>
+              <div class="rig-weapons-list" id="rig-weapons-list"></div>
+
+              <div class="bag-extras">
+                <div><span>404 门禁卡</span><strong id="modal-keycards">0 张</strong></div>
+                <div><span>已装挂件</span><strong id="modal-charms">暂无</strong></div>
+              </div>
+            </div>
+
+            <div class="rig-right-col">
+              <div class="panel-tag">普通背包网格（<span id="modal-bag-count">0/6</span> · 本局估值 <b id="modal-bag-val">¥ 0</b>）</div>
+              <div id="modal-bag-grid" class="modal-bag-grid"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 双标签：收藏品陈列柜 (19件) + 异常体图鉴 (6种) ===================== -->
+      <section class="modal-screen archive-screen" id="bestiary-screen" aria-label="藏品陈列柜与异常图鉴" hidden>
+        <div class="modal-card archive-modal-card">
+          <div class="modal-head">
+            <div>
+              <div class="editorial-tag"><span>COLLECTION & ARCHIVE</span><b id="archive-modal-stat">藏品 0/19 · 异常体 0/6</b></div>
+              <h2>歪汇藏品陈列柜与图鉴</h2>
+            </div>
+            <div class="archive-tabs" role="tablist">
+              <button class="tab-pill active" id="tab-museum" type="button" role="tab" aria-selected="true">藏品陈列柜</button>
+              <button class="tab-pill" id="tab-bestiary" type="button" role="tab" aria-selected="false">异常体图鉴</button>
+              <button class="close-button" id="close-bestiary" aria-label="关闭">×</button>
+            </div>
+          </div>
+          <div class="museum-grid" id="museum-grid"></div>
+          <div class="bestiary-list" id="bestiary-list" hidden></div>
+          <p class="modal-foot">带出或锁入护肚安全袋的藏品自动点亮陈列柜；传说大金还会自动摆入【奶蛙安全屋】并提供全局赏金加成。</p>
+        </div>
+      </section>
+
+      <!-- ===================== 撤离 / 无尽结算小票 ===================== -->
+      <section class="modal-screen result-screen" id="result-screen" aria-live="polite" hidden>
+        <div class="modal-card result-card">
+          <div class="editorial-tag"><span id="result-eyebrow">RECOVERY REPORT · RUN #001</span><b id="result-mode-tag">×1.0 标准</b></div>
+          <h2 id="result-title">撤离成功！</h2>
+          <p id="result-copy">这次从摸鱼·歪汇城带回来的，都是些不太对劲的好东西。</p>
+          <div class="result-summary">
+            <div class="result-sticker">
+              <svg class="result-frog-svg" viewBox="0 0 80 86" width="76" height="80" aria-hidden="true">
+                <path d="M27 68 L25 79 L15 82 C19 84 28 83 32 80 L32 69 Z" fill="#7A6647" stroke="#231E16" stroke-width="2.2" stroke-linejoin="round"/>
+                <path d="M53 68 L55 79 L65 82 C61 84 52 83 48 80 L48 69 Z" fill="#7A6647" stroke="#231E16" stroke-width="2.2" stroke-linejoin="round"/>
+                <path d="M40 7 C32 7 28.5 13 27 21 C23.5 29 14.5 37 14 50 C13.5 63 23 71 40 71 C57 71 66.5 63 66 50 C65.5 37 56.5 29 53 21 C51.5 13 48 7 40 7 Z" fill="#FFB608" stroke="#231E16" stroke-width="2.8" stroke-linejoin="round"/>
+                <ellipse cx="40" cy="49" rx="16.5" ry="15" fill="#F3E2C6"/>
+                <path d="M16 44 C19 48 25 50 28 49 C29.5 52 27 56 21 55 C16 54 14 49 16 44 Z" fill="#5A4D3C" stroke="#231E16" stroke-width="2"/>
+                <path d="M64 44 C61 48 55 50 52 49 C50.5 52 53 56 59 55 C64 54 66 49 64 44 Z" fill="#5A4D3C" stroke="#231E16" stroke-width="2"/>
+                <circle cx="31.5" cy="18.5" r="5.5" fill="#1BC173" stroke="#231E16" stroke-width="2.2"/>
+                <circle cx="48.5" cy="18.5" r="5.5" fill="#1BC173" stroke="#231E16" stroke-width="2.2"/>
+                <circle cx="32" cy="18.5" r="2.6" fill="#000000"/>
+                <circle cx="48" cy="18.5" r="2.6" fill="#000000"/>
+                <circle cx="38.2" cy="21.2" r="1.1" fill="#231E16"/>
+                <circle cx="41.8" cy="21.2" r="1.1" fill="#231E16"/>
+                <path id="result-mouth-path" d="M32 25.5 Q40 33 48 25.5" fill="none" stroke="#231E16" stroke-width="2.8" stroke-linecap="round"/>
+              </svg>
+              <small id="result-reaction">奶蛙抱肚狂笑</small>
+              <div class="result-combat-meta" id="result-combat-meta">击倒 0 · 弹反 0</div>
+            </div>
+            <div class="loot-report">
+              <div class="loot-report-head"><strong id="report-title">歪汇回收小票</strong><span id="report-count">0 件</span></div>
+              <div id="loot-list" class="loot-list"></div>
+              <div class="total-row">
+                <span id="result-value-label">本次带回藏品估值</span>
+                <strong id="result-value">¥ 0</strong>
+              </div>
+              <div class="result-stamp" id="result-stamp" hidden>安全入账</div>
+            </div>
+          </div>
+          <div class="result-actions">
+            <button class="button primary" id="again-button">再来一局</button>
+            <button class="button stash-cta small-btn" id="result-sell-all" type="button" hidden>一键变现仓库藏品</button>
+            <button class="button secondary" id="home-button">返回大厅 / 仓库</button>
+            <span id="save-note">仓库与藏品陈列柜已保存</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 暂停菜单 ===================== -->
+      <section class="modal-screen pause-screen" id="pause-screen" aria-label="游戏暂停" hidden>
+        <div class="modal-card pause-card">
+          <div class="editorial-tag"><span>RAID PAUSED</span><b>按 Esc 继续</b></div>
+          <h2>喘口气。</h2>
+          <p>飙车十路的出租车和异常体都在原地等你回来。</p>
+          <div class="pause-toggles">
+            <button class="button secondary small-btn" id="pause-sound-btn" type="button">声音：开</button>
+            <button class="button secondary small-btn" id="pause-motion-btn" type="button">震屏/闪光：标准</button>
+            <button class="button secondary small-btn" id="pause-settings-btn" type="button">键位 / 锁敌设置</button>
+          </div>
+          <div class="pause-actions">
+            <button class="button primary" id="resume-button">继续突袭</button>
+            <button class="button secondary" id="pause-home-button">放弃本局回大厅</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 自定义键位 & 手机自动锁敌设置弹窗 ===================== -->
+      <section class="modal-screen settings-screen" id="settings-screen" aria-label="键位与操作设置" hidden>
+        <div class="modal-card settings-card">
+          <div class="modal-head">
+            <div>
+              <div class="editorial-tag"><span>CONTROLS & AUTO-LOCK</span><b>物理键位映射 + 触控辅助</b></div>
+              <h2>键位与操作设置</h2>
+            </div>
+            <button class="close-button" id="close-settings" aria-label="关闭设置">×</button>
+          </div>
+
+          <div class="autolock-panel">
+            <div class="autolock-copy">
+              <strong>手机端自动锁敌（也可桌面开启）</strong>
+              <small id="settings-autolock-desc">触控设备默认自动开启；开启后开火与爆竹落点将自动锁定追踪最近高威胁敌人。</small>
+            </div>
+            <div class="autolock-seg" role="radiogroup" aria-label="自动锁敌模式">
+              <button class="seg-btn" type="button" data-autolock="auto">手机自动</button>
+              <button class="seg-btn" type="button" data-autolock="on">始终开启</button>
+              <button class="seg-btn" type="button" data-autolock="off">关闭</button>
+            </div>
+          </div>
+
+          <div class="keybind-hint" id="keybind-hint">点击任意动作右侧键帽，按新键完成重绑（冲突自动互换；Esc 取消，且 Esc 永远保留为暂停/返回键）。</div>
+          <div class="keybind-groups" id="keybind-groups"></div>
+
+          <div class="settings-actions">
+            <button class="button secondary small-btn" id="reset-keybinds-btn" type="button">恢复默认键位</button>
+            <button class="button primary small-btn" id="done-settings-btn" type="button">保存并关闭</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="rotate-hint" id="rotate-hint">
+        <div>↻</div>
+        <strong>建议横屏游玩（体验最佳）</strong>
+        <span>300m 摸鱼·歪汇微缩街区支持手机横屏双手操作</span>
+        <button class="button secondary small-btn" id="dismiss-rotate-btn" type="button">依然竖屏直接开玩 →</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
