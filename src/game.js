@@ -82,7 +82,7 @@ import {
   getSkinForCharacter,
 } from './config/characters.js';
 import { preloadSprites } from './world/spriteCache.js';
-import { preloadHero3DModels } from './world/hero3DRenderer.js';
+import { preloadHero3DModels, setHeroRenderProfile } from './world/hero3DRenderer.js';
 import { sfx } from './systems/sfx.js';
 import { JuiceSystem } from './systems/juice.js';
 
@@ -118,8 +118,18 @@ export class AnomalyGame extends EventTarget {
     this.ctx = this.canvas.getContext('2d');
     this.containerEl.replaceChildren(this.canvas);
 
+    // Input state, Quality Profile & Mobile Auto-Lock
+    const ctrlPrefs = loadControlPrefs();
+    this.autoLockMode = ctrlPrefs.autoLockMode || 'auto'; // 'auto' | 'on' | 'off'
+    this.qualityMode = ctrlPrefs.qualityMode || 'auto'; // 'auto' | 'cool' | 'high'
+    this.isTouchDevice = typeof window !== 'undefined'
+      && (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) || (navigator.maxTouchPoints || 0) > 0);
+
+    const renderProf = this.isMobileCoolMode() ? 'mobile' : 'high';
+    setHeroRenderProfile(renderProf);
+
     this.camera = new IsoCamera();
-    this.arch = new ArchRenderer();
+    this.arch = new ArchRenderer(renderProf);
     this.juice = new JuiceSystem(shellEl);
 
     // Unified Warehouse / Armory / Progression Profile
@@ -137,11 +147,6 @@ export class AnomalyGame extends EventTarget {
     this.hudTick = 0;
     this.enemyIdSeq = 1;
 
-    // Input state & Mobile Auto-Lock
-    const ctrlPrefs = loadControlPrefs();
-    this.autoLockMode = ctrlPrefs.autoLockMode || 'auto'; // 'auto' | 'on' | 'off'
-    this.isTouchDevice = typeof window !== 'undefined'
-      && (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) || (navigator.maxTouchPoints || 0) > 0);
     this.lockedEnemyId = null;
     this.lastMouseAimAt = -99;
     this.moveInput = { x: 0, y: 0 };
@@ -236,15 +241,17 @@ export class AnomalyGame extends EventTarget {
       for (const sk of ch.skins) if (sk.artIdle) spriteUrls.push(sk.artIdle);
     }
     preloadSprites([...new Set(spriteUrls)]);
-    preloadHero3DModels();
+    preloadHero3DModels(this.profile?.selectedChar || 'naiwa');
     this.resize();
     this.camera.snapTo(8, 22, false);
-    this.camera.zoom = Math.max(8.2, this.camera.baseCombatZoom * 0.72);
+    this.camera.zoom = Math.max(this.camera.isPortrait ? 8.2 : 8.2, this.camera.baseCombatZoom * 0.72);
+    this._menuDirty = true;
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
 
     this._lastTs = performance.now();
+    this._lastRenderTs = 0;
     this._raf = requestAnimationFrame((ts) => this._loop(ts));
 
     queueMicrotask(() => {
@@ -381,21 +388,51 @@ export class AnomalyGame extends EventTarget {
     this.latestLootUid = null;
   }
 
+  isMobileCoolMode() {
+    if (this.qualityMode === 'cool') return true;
+    if (this.qualityMode === 'high') return false;
+    return this.isTouchDevice;
+  }
+
+  _syncRenderProfile(rebakeNow = true) {
+    const prof = this.isMobileCoolMode() ? 'mobile' : 'high';
+    setHeroRenderProfile(prof);
+    this.arch.setRenderProfile(prof, rebakeNow);
+    this._menuDirty = true;
+    this.resize();
+  }
+
+  setQualityMode(mode) {
+    if (!['auto', 'cool', 'high'].includes(mode)) return;
+    this.qualityMode = mode;
+    const prev = loadControlPrefs();
+    saveControlPrefs({ ...prev, qualityMode: mode });
+    this._syncRenderProfile(true);
+    this.emitHud();
+  }
+
   resize() {
     this._freezeRendered = false;
+    this._menuDirty = true;
     const rect = this.containerEl.getBoundingClientRect();
     const w = Math.max(320, Math.round(rect.width || window.innerWidth));
     const h = Math.max(240, Math.round(rect.height || window.innerHeight));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dprCap = this.isMobileCoolMode() ? 1.35 : 2;
+    const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.camera.resize(w, h);
+    if (this.shellEl) {
+      this.shellEl.classList.toggle('is-portrait', Boolean(this.camera.isPortrait));
+      this.shellEl.classList.toggle('is-touch', Boolean(this.isTouchDevice));
+    }
   }
 
   setGameMode(gm) {
     if (gm !== 'extraction' && gm !== 'endless') return;
     this.gameMode = gm;
+    this._menuDirty = true;
     sfx.uiClick();
     this.dispatchEvent(new CustomEvent('profile-change', { detail: this.getProfileSnapshot() }));
   }
@@ -404,6 +441,7 @@ export class AnomalyGame extends EventTarget {
     if (!RAID_MODES[modeId] || this.modeId === modeId) return;
     this.modeId = modeId;
     this.arch.bakeAll(modeId);
+    this._menuDirty = true;
     if (this.state === 'menu') {
       this._resetWorldProps();
       sfx.uiClick();
@@ -424,6 +462,10 @@ export class AnomalyGame extends EventTarget {
   markTouchUsed() {
     if (!this.isTouchDevice) {
       this.isTouchDevice = true;
+      this.shellEl?.classList.add('is-touch');
+      if (this.qualityMode === 'auto') {
+        this._syncRenderProfile(this.state === 'menu');
+      }
       this.emitHud();
     }
   }
@@ -437,7 +479,8 @@ export class AnomalyGame extends EventTarget {
   setAutoLockMode(mode) {
     if (!['auto', 'on', 'off'].includes(mode)) return;
     this.autoLockMode = mode;
-    saveControlPrefs({ autoLockMode: mode });
+    const prev = loadControlPrefs();
+    saveControlPrefs({ ...prev, autoLockMode: mode });
     if (!this.isAutoLockActive()) {
       this.lockedEnemyId = null;
       for (const e of this.enemies) e.isLockedTarget = false;
@@ -1704,7 +1747,8 @@ export class AnomalyGame extends EventTarget {
   triggerUltimate() {
     if (this.state !== 'playing') return;
     if (this.juice.frenzy < 100) {
-      this.toast(`狂热值 ${Math.floor(this.juice.frenzy)}% · 弹反/撞墙/击杀蓄满后按 Q 轰全屏！`);
+      const hint = this.isTouchDevice ? '蓄满后点大招键轰全屏！' : '蓄满后按 Q 轰全屏！';
+      this.toast(`狂热值 ${Math.floor(this.juice.frenzy)}% · 弹反/撞墙/击杀${hint}`);
       return;
     }
     this.ultBuffer = 0.18;
@@ -1808,6 +1852,10 @@ export class AnomalyGame extends EventTarget {
   // ===================== 主循环 =====================
   _loop(ts) {
     this._raf = requestAnimationFrame((n) => this._loop(n));
+    const minFrameMs = this.isMobileCoolMode() ? 15.8 : 0;
+    if (minFrameMs > 0 && this._lastRenderTs && (ts - this._lastRenderTs) < minFrameMs) {
+      return;
+    }
     const rawDt = Math.min(0.05, Math.max(0.001, (ts - this._lastTs) / 1000));
     this._lastTs = ts;
     this.elapsed += rawDt;
@@ -1819,8 +1867,16 @@ export class AnomalyGame extends EventTarget {
           !document.getElementById('stash-screen')?.hidden
           || !document.getElementById('bestiary-screen')?.hidden
           || !document.getElementById('settings-screen')?.hidden
+          || !document.getElementById('tutorial-screen')?.hidden
         );
       if (modalOpen) return;
+      if (this.isMobileCoolMode()) {
+        // Mobile Lobby Cool Mode: draw cleanly on resize/mode change & refresh gently at ~2.5fps max to prevent idle heat!
+        if (!this._menuDirty && this._lastMenuDrawMs && ts - this._lastMenuDrawMs < 380) {
+          return;
+        }
+      }
+      this._menuDirty = false;
       const panX = Math.sin(this.elapsed * 0.22) * 24;
       const panZ = 4 + Math.cos(this.elapsed * 0.16) * 14;
       this._updateTraffic(rawDt);
@@ -1828,6 +1884,7 @@ export class AnomalyGame extends EventTarget {
       this.camera.zoom += (Math.max(8.2, this.camera.baseCombatZoom * 0.72) - this.camera.zoom) * (1 - Math.exp(-3 * rawDt));
       if (!this._lastMenuDrawMs || ts - this._lastMenuDrawMs >= 32) {
         this._lastMenuDrawMs = ts;
+        this._lastRenderTs = ts;
         this._render(rawDt);
       }
       return;
@@ -1836,11 +1893,13 @@ export class AnomalyGame extends EventTarget {
     if (this.state === 'paused' || this.state === 'shop' || this.state === 'result') {
       if (!this._freezeRendered) {
         this._freezeRendered = true;
+        this._lastRenderTs = ts;
         this._render(0);
       }
       return;
     }
     this._freezeRendered = false;
+    this._lastRenderTs = ts;
 
     const simDt = this.juice.step(rawDt, this.camera, true);
     if (simDt > 0) {
@@ -2091,7 +2150,7 @@ export class AnomalyGame extends EventTarget {
         duck.z = duck.dockZ;
         duck.docked = true;
         sfx.rubberDuckHonk();
-        this.toast('巨型小黄鸭靠岸啦！快按 E 领取鸭背紫箱！');
+        this.toast(this.isTouchDevice ? '巨型小黄鸭靠岸啦！点互动领鸭背紫箱！' : '巨型小黄鸭靠岸啦！快按 E 领取鸭背紫箱！');
       } else {
         duck.x += (dx / dist) * 6.5 * dt;
         duck.z += (dz / dist) * 6.5 * dt;
@@ -3809,7 +3868,7 @@ export class AnomalyGame extends EventTarget {
     }
     if (d.kind === 'loot') {
       if (this.bag.length >= this.maxBag) {
-        this.toast(`背包已满（${this.maxBag}/${this.maxBag}）！按 B 整理或丢弃低价物`);
+        this.toast(this.isTouchDevice ? `背包已满（${this.maxBag}/${this.maxBag}）！点顶栏背包整理` : `背包已满（${this.maxBag}/${this.maxBag}）！按 B 整理或丢弃低价物`);
         d.pickupDelay = 1.6;
         return false;
       }
@@ -3819,7 +3878,7 @@ export class AnomalyGame extends EventTarget {
     return true;
   }
 
-  _grantLootItem(item, note = '已收入背包 · 按 G 或点按钮快塞护肚安全袋') {
+  _grantLootItem(item, note = this.isTouchDevice ? '已收入背包 · 点按钮快塞安全袋' : '已收入背包 · 按 G 或点按钮快塞护肚安全袋') {
     let lockedToSafe = false;
     if (this.bag.length < this.maxBag) {
       this.bag.push(item);
@@ -3841,7 +3900,7 @@ export class AnomalyGame extends EventTarget {
         label: item.name,
         pickupDelay: 1.2,
       });
-      this.toast(`背包已满！【${item.name}】掉落在脚边，按 B 腾格拾取`);
+      this.toast(this.isTouchDevice ? `背包已满！【${item.name}】掉在脚边，点顶栏背包腾格` : `背包已满！【${item.name}】掉落在脚边，按 B 腾格拾取`);
       return;
     }
     if (item.rarity === 'legendary') {
@@ -4479,7 +4538,95 @@ export class AnomalyGame extends EventTarget {
       }, this.elapsed);
     }
 
+    if (this.state === 'playing' && cam.isPortrait && !cam.overviewMode) {
+      this._drawPortraitEdgePings(ctx, cam);
+    }
+
     ctx.restore();
+  }
+
+  /**
+   * Portrait-mode screen-edge indicators for off-screen bosses, high-value chests & unlocked extracts.
+   */
+  _drawPortraitEdgePings(ctx, cam) {
+    const padX = 20;
+    const padTop = 94;
+    const padBot = 178;
+    const w = cam.viewW;
+    const h = cam.viewH;
+    const cx = w * 0.5;
+    const cy = cam.getAnchorY ? cam.getAnchorY() : h * 0.435;
+    const pings = [];
+
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const dist = Math.hypot(e.x - this.player.x, e.z - this.player.z);
+      if (dist > 34 && !e.elite) continue;
+      const scr = cam.worldToScreen(e.x, 0.9, e.z);
+      if (scr.sx >= 6 && scr.sx <= w - 6 && scr.sy >= padTop && scr.sy <= h - padBot) continue;
+      pings.push({ sx: scr.sx, sy: scr.sy, color: e.elite ? '#D64538' : '#E87040', label: e.elite ? '首领' : '怪', prio: e.elite ? 3 : 1 });
+    }
+    if (this.gameMode === 'extraction') {
+      for (const ch of this.chests) {
+        if (ch.opened || (ch.tier !== 'vault' && ch.tier !== 'high' && ch.tier !== 'nianli_vault')) continue;
+        if (Math.hypot(ch.x - this.player.x, ch.z - this.player.z) > 42) continue;
+        const scr = cam.worldToScreen(ch.x, 0.5, ch.z);
+        if (scr.sx >= 6 && scr.sx <= w - 6 && scr.sy >= padTop && scr.sy <= h - padBot) continue;
+        pings.push({ sx: scr.sx, sy: scr.sy, color: '#E89B0C', label: '金箱', prio: 2 });
+      }
+      for (const ex of EXTRACTION_POINTS) {
+        const unlocked = this.runElapsed >= ex.unlockAtElapsed || (ex.earlyUnlockWithKeycard && this.keycards > 0);
+        if (!unlocked) continue;
+        const scr = cam.worldToScreen(ex.x, 0.5, ex.z);
+        if (scr.sx >= 6 && scr.sx <= w - 6 && scr.sy >= padTop && scr.sy <= h - padBot) continue;
+        pings.push({ sx: scr.sx, sy: scr.sy, color: '#1F9D6D', label: '撤离', prio: 4 });
+      }
+    }
+
+    pings.sort((a, b) => b.prio - a.prio);
+    const shown = pings.slice(0, 5);
+    for (const pg of shown) {
+      const dx = pg.sx - cx;
+      const dy = pg.sy - cy;
+      const ang = Math.atan2(dy, dx);
+      const minX = padX;
+      const maxX = w - padX;
+      const minY = padTop;
+      const maxY = h - padBot;
+      const tx = dx > 0 ? (maxX - cx) / dx : dx < 0 ? (minX - cx) / dx : 9999;
+      const ty = dy > 0 ? (maxY - cy) / dy : dy < 0 ? (minY - cy) / dy : 9999;
+      const t = Math.min(tx, ty, 1);
+      const px = cx + dx * t;
+      const py = cy + dy * t;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.fillStyle = pg.color;
+      ctx.strokeStyle = '#231E16';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-16, -9, 32, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = '#FFFDF7';
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(8, -3.5);
+      ctx.lineTo(8, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = '#FFFDF7';
+      ctx.font = '900 9px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(pg.label, -2, 0.5);
+      ctx.restore();
+    }
   }
 
   _drawProjectilesAndParticles(ctx, cam) {
@@ -4691,6 +4838,9 @@ export class AnomalyGame extends EventTarget {
       autoLockActive: this.isAutoLockActive(),
       lockedEnemyName: lockedEnemy ? lockedEnemy.name : null,
       isTouchDevice: this.isTouchDevice,
+      isPortrait: Boolean(this.camera.isPortrait),
+      qualityMode: this.qualityMode,
+      isMobileCoolMode: this.isMobileCoolMode(),
     };
   }
 }

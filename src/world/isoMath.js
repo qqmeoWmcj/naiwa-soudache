@@ -81,6 +81,8 @@ export class IsoCamera {
 
     this.viewW = 1280;
     this.viewH = 720;
+    this.isPortrait = false;
+    this.anchorYRatio = 0.52;
     this.shakeOx = 0;
     this.shakeOy = 0;
     this.shakeRoll = 0;
@@ -90,13 +92,27 @@ export class IsoCamera {
   resize(w, h) {
     this.viewW = Math.max(320, w);
     this.viewH = Math.max(240, h);
+    this.isPortrait = this.viewW < this.viewH * 0.92;
     const minDim = Math.min(this.viewW, this.viewH);
-    // Keep Milk Frog clear & bold on both 844x390 mobile landscape and 1280x720+ desktop
-    this.baseCombatZoom = Math.max(10.8, Math.min(16.2, minDim * 0.0225));
-    // Overview fits the full 300m x 300m tilted block cleanly with safe margins
     const spanW = 308 * (Math.abs(COS_Y) + Math.abs(SIN_Y));
     const spanH = 308 * (Math.abs(SIN_Y) + Math.abs(COS_Y)) * SIN_P + 32;
-    this.overviewZoom = Math.min((this.viewW * 0.84) / spanW, (this.viewH * 0.84) / spanH);
+
+    if (this.isPortrait) {
+      // Portrait widens horizontal street view (~45m vs cramped ~36m) and lifts character anchor above bottom thumb zone
+      this.baseCombatZoom = Math.max(8.0, Math.min(9.8, this.viewW * 0.022));
+      this.anchorYRatio = 0.435;
+      this.overviewZoom = Math.min((this.viewW * 0.90) / spanW, (this.viewH * 0.62) / spanH);
+    } else {
+      // Keep Milk Frog clear & bold on both 844x390 mobile landscape and 1280x720+ desktop
+      this.baseCombatZoom = Math.max(10.8, Math.min(16.2, minDim * 0.0225));
+      this.anchorYRatio = 0.52;
+      // Overview fits the full 300m x 300m tilted block cleanly with safe margins
+      this.overviewZoom = Math.min((this.viewW * 0.84) / spanW, (this.viewH * 0.84) / spanH);
+    }
+  }
+
+  getAnchorY() {
+    return this.viewH * (this.overviewMode && this.isPortrait ? 0.48 : this.anchorYRatio);
   }
 
   snapTo(wx, wz, overview = false) {
@@ -151,7 +167,7 @@ export class IsoCamera {
     const c = worldToIso(this.x, 0, this.z);
     return {
       sx: this.viewW * 0.5 + (p.ix - c.ix) * this.zoom + this.shakeOx,
-      sy: this.viewH * 0.52 + (p.iy - c.iy) * this.zoom + this.shakeOy,
+      sy: this.getAnchorY() + (p.iy - c.iy) * this.zoom + this.shakeOy,
       depth: p.depth,
     };
   }
@@ -159,7 +175,7 @@ export class IsoCamera {
   screenToWorld(sx, sy) {
     const c = worldToIso(this.x, 0, this.z);
     const ix = c.ix + (sx - this.viewW * 0.5 - this.shakeOx) / this.zoom;
-    const iy = c.iy + (sy - this.viewH * 0.52 - this.shakeOy) / this.zoom;
+    const iy = c.iy + (sy - this.getAnchorY() - this.shakeOy) / this.zoom;
     return isoToWorld(ix, iy);
   }
 }

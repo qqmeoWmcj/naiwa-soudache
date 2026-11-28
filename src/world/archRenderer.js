@@ -40,12 +40,15 @@ import {
   isBuildingOpenEnterable,
 } from './maoyueMap.js';
 
-const GROUND_PPM = 8;
-const STAMP_PPM = 12;
 const ISO_HALF_W = 224;
 const ISO_HALF_H = 136;
 const CHUNK_COLS = 4;
 const CHUNK_ROWS = 2;
+
+const PROFILE_PRESETS = {
+  mobile: { groundPpm: 5, stampPpm: 7.5, maxStampDim: 896 },
+  high: { groundPpm: 8, stampPpm: 12, maxStampDim: 2048 },
+};
 
 function polyScreenPts(ptsWorld, toPx) {
   return ptsWorld.map(([x, y, z]) => toPx(x, y, z));
@@ -62,7 +65,7 @@ function drawWorldQuad(ctx, toPx, x0, z0, x1, z1, y, opts) {
 }
 
 export class ArchRenderer {
-  constructor() {
+  constructor(profile = 'high') {
     this.mode = 'spring';
     this.groundChunks = [];
     this.buildingStamps = [];
@@ -71,7 +74,8 @@ export class ArchRenderer {
     this.rainDrops = [];
     this.petals = [];
     this._initParticles();
-    this.bakeAll('spring');
+    this.renderProfile = profile === 'mobile' ? 'mobile' : 'high';
+    this.bakeAll('spring', true);
   }
 
   _initParticles() {
@@ -99,8 +103,32 @@ export class ArchRenderer {
     }
   }
 
-  bakeAll(modeId = 'spring') {
-    this.mode = RAID_MODES[modeId] ? modeId : 'spring';
+  setRenderProfile(profile = 'high', rebakeNow = false) {
+    const next = profile === 'mobile' ? 'mobile' : 'high';
+    if (next === this.renderProfile) return;
+    this.renderProfile = next;
+    if (rebakeNow && this.groundChunks.length) {
+      this.bakeAll(this.mode, true);
+    }
+  }
+
+  _getProfile() {
+    return PROFILE_PRESETS[this.renderProfile] || PROFILE_PRESETS.high;
+  }
+
+  bakeAll(modeId = 'spring', force = false) {
+    const targetMode = RAID_MODES[modeId] ? modeId : 'spring';
+    if (!force && this.mode === targetMode && this.groundChunks.length > 0 && this.buildingStamps.length > 0) {
+      this.buildingFade.clear();
+      return;
+    }
+    for (const ch of this.groundChunks) {
+      if (ch.canvas) { ch.canvas.width = 0; ch.canvas.height = 0; }
+    }
+    for (const st of this.buildingStamps) {
+      if (st.canvas) { st.canvas.width = 0; st.canvas.height = 0; }
+    }
+    this.mode = targetMode;
     this.groundChunks = this._bakeGroundChunks(this.mode);
     this.buildingStamps = BUILDINGS.map((b, idx) => this._bakeBuilding(b, idx, this.mode));
     this.buildingFade.clear();
@@ -108,6 +136,7 @@ export class ArchRenderer {
 
   _bakeGroundChunks(mode) {
     const chunks = [];
+    const { groundPpm } = this._getProfile();
     const totalW = ISO_HALF_W * 2;
     const totalH = ISO_HALF_H * 2;
     const chunkW = totalW / CHUNK_COLS;
@@ -118,12 +147,12 @@ export class ArchRenderer {
         const ix0 = -ISO_HALF_W + c * chunkW;
         const iy0 = -ISO_HALF_H + r * chunkH;
         const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(chunkW * GROUND_PPM);
-        canvas.height = Math.ceil(chunkH * GROUND_PPM);
+        canvas.width = Math.ceil(chunkW * groundPpm);
+        canvas.height = Math.ceil(chunkH * groundPpm);
         const ctx = canvas.getContext('2d');
         const toPx = (x, y, z) => {
           const p = worldToIso(x, y, z);
-          return [(p.ix - ix0) * GROUND_PPM, (p.iy - iy0) * GROUND_PPM];
+          return [(p.ix - ix0) * groundPpm, (p.iy - iy0) * groundPpm];
         };
         this._paintGroundToContext(ctx, canvas.width, canvas.height, toPx, mode);
         chunks.push({ canvas, ix0, iy0, wMeters: chunkW, hMeters: chunkH });
@@ -463,14 +492,17 @@ export class ArchRenderer {
 
     const wMeters = maxIx - minIx;
     const hMeters = maxIy - minIy;
+    const { stampPpm, maxStampDim } = this._getProfile();
+    const fitScale = Math.min(1, maxStampDim / Math.max(wMeters * stampPpm, hMeters * stampPpm));
+    const effPpm = stampPpm * fitScale;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(32, Math.ceil(wMeters * STAMP_PPM));
-    canvas.height = Math.max(32, Math.ceil(hMeters * STAMP_PPM));
+    canvas.width = Math.max(32, Math.ceil(wMeters * effPpm));
+    canvas.height = Math.max(32, Math.ceil(hMeters * effPpm));
     const ctx = canvas.getContext('2d');
 
     const toPx = (x, y, z) => {
       const p = worldToIso(x, y, z);
-      return [(p.ix - minIx) * STAMP_PPM, (p.iy - minIy) * STAMP_PPM];
+      return [(p.ix - minIx) * effPpm, (p.iy - minIy) * effPpm];
     };
 
     const ink = isNight ? '#161B2E' : '#231E16';
@@ -806,10 +838,11 @@ export class ArchRenderer {
     ctx.fillStyle = RAID_MODES[this.mode].paperBg;
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
 
+    const anchorY = cam.getAnchorY ? cam.getAnchorY() : cam.viewH * 0.52;
     for (let i = 0; i < this.groundChunks.length; i++) {
       const ck = this.groundChunks[i];
       const sx = cam.viewW * 0.5 + (ck.ix0 - cIso.ix) * cam.zoom + cam.shakeOx;
-      const sy = cam.viewH * 0.52 + (ck.iy0 - cIso.iy) * cam.zoom + cam.shakeOy;
+      const sy = anchorY + (ck.iy0 - cIso.iy) * cam.zoom + cam.shakeOy;
       const sw = ck.wMeters * cam.zoom;
       const sh = ck.hMeters * cam.zoom;
       if (sx + sw < -2 || sx > cam.viewW + 2 || sy + sh < -2 || sy > cam.viewH + 2) continue;
@@ -1019,12 +1052,13 @@ export class ArchRenderer {
         const behind = playerZ < b.z1 - 0.2 && playerX > b.x0 + 0.2;
         if (behind && !cam.overviewMode) {
           const cIso = cam.getCenterIso();
+          const anchorY = cam.getAnchorY ? cam.getAnchorY() : cam.viewH * 0.52;
           const sx = cam.viewW * 0.5 + (st.originIx - cIso.ix) * cam.zoom + cam.shakeOx;
-          const sy = cam.viewH * 0.52 + (st.originIy - cIso.iy) * cam.zoom + cam.shakeOy;
+          const sy = anchorY + (st.originIy - cIso.iy) * cam.zoom + cam.shakeOy;
           const sw = st.wMeters * cam.zoom;
           const sh = st.hMeters * cam.zoom;
-          if (pScr.sx >= sx + 8 && pScr.sx <= sx + sw - 8 && pScr.sy >= sy + 8 && pScr.sy <= sy + sh - 8) {
-            target = isBuildingOpenEnterable(b) ? 0.26 : 0.36;
+          if (pScr.sx >= sx + 12 && pScr.sx <= sx + sw - 12 && pScr.sy >= sy + 12 && pScr.sy <= sy + sh - 12) {
+            target = isBuildingOpenEnterable(b) ? 0.24 : 0.44;
           }
         }
       }
@@ -1036,8 +1070,9 @@ export class ArchRenderer {
 
   drawBuildingStamp(ctx, cam, st) {
     const cIso = cam.getCenterIso();
+    const anchorY = cam.getAnchorY ? cam.getAnchorY() : cam.viewH * 0.52;
     const sx = cam.viewW * 0.5 + (st.originIx - cIso.ix) * cam.zoom + cam.shakeOx;
-    const sy = cam.viewH * 0.52 + (st.originIy - cIso.iy) * cam.zoom + cam.shakeOy;
+    const sy = anchorY + (st.originIy - cIso.iy) * cam.zoom + cam.shakeOy;
     const sw = st.wMeters * cam.zoom;
     const sh = st.hMeters * cam.zoom;
 

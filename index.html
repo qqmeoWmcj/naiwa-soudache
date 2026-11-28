@@ -5,13 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#F3ECDC" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="奶蛙搜打撤 · 摸鱼歪汇城 300m H5" />
-    <meta property="og:description" content="300m 暖纸手绘搜打撤 + 无尽深渊双模式：可进室内、泳池划水、手机端自动锁敌！" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23FFB608' stroke='%23231E16' stroke-width='4'/%3E%3Cellipse cx='32' cy='43' rx='13' ry='10' fill='%23F3E2C6'/%3E%3Ccircle cx='23' cy='23' r='5.5' fill='%231BC173' stroke='%23231E16' stroke-width='2'/%3E%3Ccircle cx='41' cy='23' r='5.5' fill='%231BC173' stroke='%23231E16' stroke-width='2'/%3E%3Ccircle cx='23.5' cy='23' r='2.5' fill='%23000'/%3E%3Ccircle cx='40.5' cy='23' r='2.5' fill='%23000'/%3E%3C/svg%3E" />
-    <meta name="description" content="暖纸手绘等距微缩街区双模式 H5 游戏：搜打撤仓库战备摸金 + 无尽闯关层间商店！" />
+    <meta property="og:site_name" content="奶蛙异常区 · H5" />
+    <meta property="og:url" content="https://qqmeowmcj.github.io/naiwa-soudache/" />
+    <meta property="og:title" content="奶蛙搜打撤 · 奶蛙异常区 H5" />
+    <meta property="og:description" content="300m 暖纸潮玩街区！真 3D 奶蛙开箱爆大金、暴打异常体，3 分钟极限撤离！" />
+    <meta property="og:image" content="https://qqmeowmcj.github.io/naiwa-soudache/share-cover.jpg" />
+    <meta property="og:image:width" content="400" />
+    <meta property="og:image:height" content="400" />
+    <meta itemprop="name" content="奶蛙搜打撤 · 奶蛙异常区 H5" />
+    <meta itemprop="description" content="300m 暖纸潮玩街区！真 3D 奶蛙开箱爆大金、暴打异常体，3 分钟极限撤离！" />
+    <meta itemprop="image" content="https://qqmeowmcj.github.io/naiwa-soudache/share-cover.jpg" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="奶蛙搜打撤 · 奶蛙异常区 H5" />
+    <meta name="twitter:description" content="300m 暖纸潮玩街区！真 3D 奶蛙开箱爆大金、暴打异常体，3 分钟极限撤离！" />
+    <meta name="twitter:image" content="https://qqmeowmcj.github.io/naiwa-soudache/share-cover.jpg" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <meta name="description" content="300m 暖纸潮玩街区！真 3D 奶蛙开箱爆大金、暴打异常体，3 分钟极限撤离！" />
     <title>奶蛙搜打撤 · 奶蛙异常区 H5</title>
   </head>
   <body>
+    <div style="position:absolute;left:-9999px;top:-9999px;width:0;height:0;overflow:hidden;" aria-hidden="true">
+      <img src="./share-cover.jpg" width="400" height="400" alt="奶蛙搜打撤封面" />
+    </div>
     <main class="game-shell" id="game-shell" aria-label="奶蛙异常区游戏">
       <div class="world" id="world"></div>
       <div class="world-vignette" id="world-vignette" aria-hidden="true"></div>
@@ -93,6 +109,7 @@
               悬赏 & 安全屋 <span class="bounty-pill" id="lobby-bounty-badge">0/4 金</span>
             </button>
             <button class="button secondary" id="bestiary-button">藏品与图鉴 <span id="archive-summary">0/19 · 0/6</span></button>
+            <button class="button secondary" id="lobby-tutorial-btn" type="button">操作教程</button>
             <button class="button secondary" id="lobby-settings-btn" type="button">键位与设置</button>
             <div class="best-run" id="best-run">最佳撤离 <b>暂无</b></div>
             <div class="best-run" id="best-endless">最高无尽 <b>0 层</b></div>
@@ -175,11 +192,41 @@
           </button>
 
           <div class="top-utility-btns">
+            <button class="util-btn touch-only-lock-btn" id="land-lock-btn" type="button" title="开关自动锁敌">
+              <span>🎯</span><span id="land-lock-state">锁敌开</span>
+            </button>
             <button class="util-btn" id="map-toggle-btn" type="button" title="切换 300m 全城战术地图">
               <i data-svg="tactical_map"></i><span id="map-toggle-label">全景(M)</span>
             </button>
             <button class="util-btn pause-btn" id="pause-button" type="button" aria-label="暂停">Ⅱ</button>
           </div>
+        </div>
+
+        <!-- 竖屏专属：单个紧凑顶框 + 街区/横屏微提醒条 -->
+        <div class="portrait-hud-bar" id="portrait-hud-bar">
+          <div class="ph-seg ph-hero">
+            <img id="ph-portrait-img" src="./assets/art/char_naiwa_idle.webp" alt="" />
+            <div class="ph-hp-wrap">
+              <span id="ph-hp-val">100</span>
+              <i class="ph-hp-bar"><em id="ph-hp-fill"></em></i>
+            </div>
+          </div>
+          <div class="ph-time-pill" id="ph-time-pill">
+            <strong id="ph-timer">03:00</strong>
+            <em id="ph-alert">6%</em>
+          </div>
+          <button class="ph-seg ph-bag" id="ph-bag-btn" type="button" title="打开背包">
+            <span>🎒</span><strong id="ph-bag-text">0/6</strong><em id="ph-bag-val">¥0</em>
+          </button>
+          <div class="ph-actions">
+            <button class="ph-icon-btn" id="ph-lock-btn" type="button" aria-label="开关自动锁敌">🎯</button>
+            <button class="ph-icon-btn" id="ph-map-btn" type="button" aria-label="切换全景地图">🗺️</button>
+            <button class="ph-icon-btn" id="ph-pause-btn" type="button" aria-label="暂停">⏸</button>
+          </div>
+        </div>
+        <div class="portrait-sub-row" id="portrait-sub-row">
+          <span class="ph-zone-chip" id="ph-zone-chip"><i id="ph-zone-dot"></i><b id="ph-zone-name">吃土南街</b><em id="ph-zone-risk">低危</em></span>
+          <button class="ph-rotate-chip" id="ph-rotate-chip" type="button">↻ 横屏更宽阔</button>
         </div>
 
         <!-- 搜打撤鉴定条 & 出货大金揭晓弹窗（已抬高绝不遮挡 F 补给钮） -->
@@ -255,6 +302,25 @@
             </div>
           </div>
 
+          <div class="mobile-wheel-cluster" id="mobile-wheel-cluster">
+            <div class="fan-wheel" id="fan-wheel" aria-hidden="true">
+              <div class="fan-arc-bg"></div>
+              <button class="fan-node" data-fan-idx="0" data-fan-action="soda" type="button"><span>🥤</span><b>冰阔落</b><em id="fan-soda-cnt">×1</em></button>
+              <button class="fan-node" data-fan-idx="1" data-fan-action="mint" type="button"><span>🍬</span><b>薄荷糖</b><em id="fan-mint-cnt">×1</em></button>
+              <button class="fan-node" data-fan-idx="2" data-fan-action="laugh" type="button"><span>😂</span><b>捧腹</b><em id="fan-laugh-cd"></em></button>
+              <button class="fan-node" data-fan-idx="3" data-fan-action="think" type="button"><span>🤔</span><b>思考</b><em id="fan-think-cd"></em></button>
+              <div class="fan-cancel-hint" id="fan-cancel-hint">✕ 滑回取消</div>
+            </div>
+            <button class="mobile-pill-btn mobile-item-btn" id="mobile-item-btn" type="button" aria-label="道具与动作（按住展开）">
+              <i data-svg="soda"></i>
+              <div><strong>道具</strong><small id="mobile-item-sub">按住展开</small></div>
+            </button>
+            <button class="mobile-pill-btn mobile-gun-btn" id="mobile-gun-btn" type="button" aria-label="切枪或换弹">
+              <i id="mobile-gun-icon" data-svg="bubble_pistol"></i>
+              <div><strong id="mobile-gun-name">泡泡</strong><small id="mobile-gun-ammo">14/14 短切/长换</small></div>
+            </button>
+          </div>
+
           <div class="action-cluster">
             <button class="button interact-action" id="interact-button" hidden>
               <span class="action-symbol" data-bind-key="interact">E</span>
@@ -270,7 +336,7 @@
           </div>
         </div>
 
-        <div class="overview-hint" id="overview-hint" hidden>全景战术地图模式 · 再按 <b data-bind-key="map">M</b> 或点右上角返回战斗镜头</div>
+        <div class="overview-hint" id="overview-hint" hidden>全景战术地图模式 · 点右上角地图图标<span class="desktop-only-inline">或按 <b data-bind-key="map">M</b></span>返回</div>
         <div class="toast" id="toast" role="status"></div>
       </section>
 
@@ -560,7 +626,8 @@
           <div class="pause-toggles">
             <button class="button secondary small-btn" id="pause-sound-btn" type="button">声音：开</button>
             <button class="button secondary small-btn" id="pause-motion-btn" type="button">震屏/闪光：标准</button>
-            <button class="button secondary small-btn" id="pause-settings-btn" type="button">键位 / 锁敌设置</button>
+            <button class="button secondary small-btn" id="pause-tutorial-btn" type="button">操作教程</button>
+            <button class="button secondary small-btn" id="pause-settings-btn" type="button">键位 / 锁敌 / 画质</button>
           </div>
           <div class="pause-actions">
             <button class="button primary" id="resume-button">继续突袭</button>
@@ -592,6 +659,18 @@
             </div>
           </div>
 
+          <div class="autolock-panel quality-panel">
+            <div class="autolock-copy">
+              <strong>画面与防发热稳帧模式</strong>
+              <small id="settings-quality-desc">手机自动锁 60fps 并压缩离屏贴图显存，防止发烫掉帧与微信丢图块。</small>
+            </div>
+            <div class="autolock-seg" role="radiogroup" aria-label="画质与性能模式">
+              <button class="seg-btn" type="button" data-quality="auto">智能自动</button>
+              <button class="seg-btn" type="button" data-quality="cool">清凉稳帧</button>
+              <button class="seg-btn" type="button" data-quality="high">高清原画</button>
+            </div>
+          </div>
+
           <div class="keybind-hint" id="keybind-hint">点击任意动作右侧键帽，按新键完成重绑（冲突自动互换；Esc 取消，且 Esc 永远保留为暂停/返回键）。</div>
           <div class="keybind-groups" id="keybind-groups"></div>
 
@@ -602,11 +681,43 @@
         </div>
       </section>
 
+      <!-- ===================== 开局新手操作教程弹窗（手机/桌面双端自适应） ===================== -->
+      <section class="modal-screen tutorial-screen" id="tutorial-screen" aria-label="操作教程" hidden>
+        <div class="modal-card tutorial-card">
+          <div class="modal-head">
+            <div>
+              <div class="editorial-tag"><span>QUICK BRIEFING</span><b id="tutorial-mode-tag">手机触控上手指南</b></div>
+              <h2>30 秒上手 · 奶蛙搜打撤</h2>
+            </div>
+            <button class="close-button" id="close-tutorial" aria-label="关闭教程">×</button>
+          </div>
+          <div class="tutorial-grid" id="tutorial-grid"></div>
+          <div class="tutorial-foot">
+            <label class="tutorial-skip-label">
+              <input type="checkbox" id="tutorial-dont-show" />
+              <span>下次开局不再自动弹出（可随时点大厅「操作教程」重看）</span>
+            </label>
+            <button class="button primary small-btn" id="tutorial-go-btn" type="button">明白，立即开冲 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 3D 模型进场加载门禁提示 ===================== -->
+      <div class="hero-loading-gate" id="hero-loading-gate" hidden aria-live="polite">
+        <div class="hero-gate-card">
+          <div class="hero-gate-spinner">🐸</div>
+          <strong id="hero-gate-title">正在召唤真 3D 奶蛙出阵…</strong>
+          <small id="hero-gate-sub">首次加载骨骼与贴图约 1 秒，确保 100% 3D 立体登场</small>
+        </div>
+      </div>
+
       <div class="rotate-hint" id="rotate-hint">
-        <div>↻</div>
+        <div class="rotate-glyph">↻</div>
         <strong>建议横屏游玩（体验最佳）</strong>
-        <span>300m 摸鱼·歪汇微缩街区支持手机横屏双手操作</span>
-        <button class="button secondary small-btn" id="dismiss-rotate-btn" type="button">依然竖屏直接开玩 →</button>
+        <span>横屏双手操控视野更宽阔 · 竖屏也已专门优化宽视野与单指扇形轮盘</span>
+        <div class="rotate-hint-actions">
+          <button class="button primary small-btn" id="dismiss-rotate-btn" type="button">依然竖屏继续玩 →</button>
+        </div>
       </div>
     </main>
     <script type="module" src="/src/main.js"></script>

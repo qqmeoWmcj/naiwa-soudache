@@ -196,38 +196,31 @@ export function drawNaiwaPuppet(ctx, cam, p, elapsed, dt = 0.016) {
   if (hero3D) {
     ctx.scale(sx, sy);
     const drawSize = u * 5.63;
-    if (p.hitFlash > 0) {
-      ctx.filter = 'brightness(1.55) saturate(1.15)';
-    } else if (p.parryFlash > 0) {
-      ctx.filter = 'brightness(1.3) drop-shadow(0 0 8px #FFD166)';
-    }
     ctx.drawImage(hero3D, -drawSize * 0.5, -drawSize * 0.707 + u * 0.08, drawSize, drawSize);
-    ctx.filter = 'none';
-  } else {
-    ctx.translate(0, -u * 1.55);
-    ctx.rotate(walkTilt + spinAng);
-    ctx.scale(sx * flipX, sy);
-    ctx.translate(0, u * 1.55);
-
-    const artUrl = getCharacterArtUrl(charId, skinId, activeEmote);
-    const sprite = getSpriteImage(artUrl) || getSpriteImage(getCharacterArtUrl(charId, skinId, 'idle'));
-
-    if (sprite) {
-      const drawSize = u * 3.75;
-      if (p.hitFlash > 0) {
-        ctx.filter = 'brightness(1.55) saturate(1.15)';
-      } else if (p.parryFlash > 0) {
-        ctx.filter = 'brightness(1.3) drop-shadow(0 0 8px #FFD166)';
-      }
-      ctx.drawImage(sprite, -drawSize * 0.5, -drawSize + u * 0.22, drawSize, drawSize);
-      ctx.filter = 'none';
-
-      if (skin.overlay) {
-        drawSkinOverlay(ctx, u, skin.overlay, elapsed);
-      }
-    } else {
-      drawFallbackVectorFrog(ctx, u, p, elapsed, moving);
+    if (p.hitFlash > 0 || p.parryFlash > 0) {
+      ctx.save();
+      ctx.strokeStyle = p.parryFlash > 0 ? '#FFD166' : '#FFFDF7';
+      ctx.fillStyle = p.parryFlash > 0 ? 'rgba(255, 209, 102, 0.28)' : 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = Math.max(2, u * 0.16);
+      ctx.beginPath();
+      ctx.ellipse(0, -u * 1.45, u * 1.65, u * 1.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
+  } else {
+    // 2D legacy sprite fallback permanently retired: only draw subtle energy placeholder if WebGL is reloading
+    if (typeof window !== 'undefined') {
+      window.__HERO3D_FALLBACK_FRAMES__ = (window.__HERO3D_FALLBACK_FRAMES__ || 0) + 1;
+    }
+    const pulse = 1 + Math.sin(elapsed * 9) * 0.08;
+    ctx.fillStyle = 'rgba(255, 198, 52, 0.35)';
+    ctx.strokeStyle = '#FFB608';
+    ctx.lineWidth = Math.max(2, u * 0.14);
+    ctx.beginPath();
+    ctx.ellipse(0, -u * 1.25, u * 1.1 * pulse, u * 1.35 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   ctx.restore(); // unrotate / unflip character
@@ -255,11 +248,6 @@ export function drawNaiwaPuppet(ctx, cam, p, elapsed, dt = 0.016) {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }
-
-  // Held weapon 2D fallback ONLY runs if WebGL hero3D is unavailable (3D holds weapons in paw directly!)
-  if (!hero3D && activeEmote === 'idle' && !isBowlingDash) {
-    drawHeldWeapon(ctx, u, aimAng, p.weapon, p.attackAnim || 0, p.weaponSwapPop || 0);
   }
 
   // Bowling ring aura for Naidan dash!

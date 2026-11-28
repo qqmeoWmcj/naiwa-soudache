@@ -13,10 +13,12 @@ import { SAFEHOUSE_PEDESTALS } from './config/bounties.js';
 import { CHARACTERS, EMOTE_ACTIONS, getCharacterById, getSkinForCharacter, getCharacterArtUrl } from './config/characters.js';
 import { RAID_MODES } from './world/maoyueMap.js';
 import { UI_ICONS, getIconSvg } from './ui/icons.js';
-import { renderRosterHero3D } from './world/hero3DRenderer.js';
+import { renderRosterHero3D, preloadCharacterGLB, isCharacter3DReady } from './world/hero3DRenderer.js';
 import {
   KEYBIND_DEFS,
   loadKeybinds,
+  loadControlPrefs,
+  saveControlPrefs,
   rebindAction,
   resetKeybinds,
   formatKeyCode,
@@ -47,6 +49,10 @@ const ui = {
   stashScreen: $('#stash-screen'),
   endlessShop: $('#endless-shop-screen'),
   settingsScreen: $('#settings-screen'),
+  tutorialScreen: $('#tutorial-screen'),
+  heroGate: $('#hero-loading-gate'),
+  heroGateTitle: $('#hero-gate-title'),
+  heroGateSub: $('#hero-gate-sub'),
   spamLayer: $('#popup-spam-layer'),
   startButton: $('#start-button'),
   stashButton: $('#stash-button'),
@@ -130,6 +136,39 @@ const ui = {
   radarLabel: $('#radar-label'),
   radarExits: $('#radar-exits'),
   radarEnemies: $('#radar-enemies'),
+  rightControls: $('.right-controls'),
+  phBar: $('#portrait-hud-bar'),
+  phPortraitImg: $('#ph-portrait-img'),
+  phHpVal: $('#ph-hp-val'),
+  phHpFill: $('#ph-hp-fill'),
+  phTimePill: $('#ph-time-pill'),
+  phTimer: $('#ph-timer'),
+  phAlert: $('#ph-alert'),
+  phBagBtn: $('#ph-bag-btn'),
+  phBagText: $('#ph-bag-text'),
+  phBagVal: $('#ph-bag-val'),
+  phLockBtn: $('#ph-lock-btn'),
+  phMapBtn: $('#ph-map-btn'),
+  phPauseBtn: $('#ph-pause-btn'),
+  phZoneDot: $('#ph-zone-dot'),
+  phZoneName: $('#ph-zone-name'),
+  phZoneRisk: $('#ph-zone-risk'),
+  phRotateChip: $('#ph-rotate-chip'),
+  landLockBtn: $('#land-lock-btn'),
+  landLockState: $('#land-lock-state'),
+  mobileGunBtn: $('#mobile-gun-btn'),
+  mobileGunIcon: $('#mobile-gun-icon'),
+  mobileGunName: $('#mobile-gun-name'),
+  mobileGunAmmo: $('#mobile-gun-ammo'),
+  mobileItemBtn: $('#mobile-item-btn'),
+  mobileItemSub: $('#mobile-item-sub'),
+  fanWheel: $('#fan-wheel'),
+  fanNodes: [...document.querySelectorAll('.fan-node')],
+  fanCancelHint: $('#fan-cancel-hint'),
+  fanSodaCnt: $('#fan-soda-cnt'),
+  fanMintCnt: $('#fan-mint-cnt'),
+  fanLaughCd: $('#fan-laugh-cd'),
+  fanThinkCd: $('#fan-think-cd'),
 };
 
 const KNOWN_ENEMIES = [
@@ -151,6 +190,17 @@ let receiptRaf = 0;
 let draggingBagUid = null;
 let activeStashTab = 'loadout';
 let joyPointer = null;
+let fanPointer = null;
+let fanSelectedAction = null;
+let fanLastHoverIdx = -1;
+let fanHintedTap = false;
+let launchBusy = false;
+let tutorialShownThisSession = false;
+let pendingLaunchAfterTutorial = false;
+let lastCharmSig = '';
+let lastExitSig = '';
+let lastEnemySig = '';
+let lastMobileGunIconId = '';
 const keys = new Set();
 let activeKeybinds = loadKeybinds();
 let listeningAction = null;
@@ -295,6 +345,9 @@ function popModal() {
   if (top === 'settings') {
     listeningAction = null;
     ui.settingsScreen.hidden = true;
+  } else if (top === 'tutorial') {
+    ui.tutorialScreen.hidden = true;
+    pendingLaunchAfterTutorial = false;
   } else if (top === 'bag') {
     ui.bagScreen.hidden = true;
     if (game.state === 'paused') game.resume();
@@ -311,20 +364,66 @@ function popModal() {
 
 function clearModals() {
   listeningAction = null;
+  pendingLaunchAfterTutorial = false;
   modalStack.length = 0;
   ui.bagScreen.hidden = true;
   ui.archive.hidden = true;
   ui.stashScreen.hidden = true;
   ui.settingsScreen.hidden = true;
+  if (ui.tutorialScreen) ui.tutorialScreen.hidden = true;
   ui.endlessShop.hidden = true;
   ui.pause.hidden = true;
   ui.result.hidden = true;
   ui.spamLayer.replaceChildren();
 }
 
+function openTutorialModal(isPreStart = false) {
+  sfx.uiClick();
+  clearInputs();
+  pendingLaunchAfterTutorial = Boolean(isPreStart);
+  const grid = $('#tutorial-grid');
+  const tag = $('#tutorial-mode-tag');
+  const goBtn = $('#tutorial-go-btn');
+  const skipCheck = $('#tutorial-dont-show');
+  const isTouch = Boolean(game.isTouchDevice);
+
+  if (tag) tag.textContent = isTouch ? '手机端操作速览（建议横屏 · 竖屏也已适配）' : '电脑鼠键操作速览（支持自定义改键）';
+  if (goBtn) goBtn.textContent = isPreStart ? '明白，立即开冲 →' : '收起教程';
+  if (skipCheck) skipCheck.checked = Boolean(loadControlPrefs().tutorialSeen);
+
+  const cards = isTouch
+    ? [
+        { icon: '🕹️', title: '左手摇杆 · 全程走位', desc: '只用左半屏摇杆灵活走位拉扯；右手游标滑选道具时也不会打断左腿移动！' },
+        { icon: '🫧', title: '右红开火 · 智能锁敌', desc: '手机默认开启自动锁敌，点按或长按开火自动追踪附近高威胁敌人（点右上🎯可开关）。' },
+        { icon: '⚡', title: '闪身弹反 & 缩小大招', desc: '敌人闪光出招瞬间按「闪身」触发肚皮弹反；狂热蓄满按黄色小「大招」一屁股震全场！' },
+        { icon: '🔫', title: '枪械钮：短按切枪 / 长按换弹', desc: '短按顺切已解锁武器；按住约 0.3 秒触发换弹，进度条划过金区点开火还能过载加伤！' },
+        { icon: '🥤', title: '道具钮：按住展开扇形轮盘', desc: '按住「道具」向内上划出冰阔落/薄荷糖/动作子技能，周围按钮渐隐退让，松手即喝药！' },
+        { icon: '📦', title: '靠近宝箱弹出长按互动', desc: '贴近绿箱/密码卷帘/红绿灯/撤离圈时会在上方亮出长按按钮，3 分钟内安全撤离即大赚！' },
+      ]
+    : [
+        { icon: '⌨️', title: 'WASD 移动 · 鼠标瞄准射击', desc: '左键连续开火；可随时在「键位与设置」中自定义全套键位，默认支持鼠键操作。' },
+        { icon: '💨', title: '空格闪身 · 肚皮弹反', desc: '敌人抬手金光或弹幕飞来时按空格翻滚，可反弹大喇叭弹幕并晕眩冲撞盾卫！' },
+        { icon: '🔫', title: '1~4 切枪 · T 换弹', desc: '拍拍掌贴脸反弹；吸管炮破盾；爆竹筒轰炸。换弹指针进入金色区域点开火可过载 +25%！' },
+        { icon: '🥤', title: 'F/R 吃药 · Z/X/V 经典动作', desc: 'F 喝冰阔落套泡盾、R 嚼薄荷糖降警戒；Z 捧腹回狂热、X 思考扫大箱、V 一瞥惊退小怪！' },
+        { icon: '📦', title: 'E 长按摸金 · B/G 保底背包', desc: '长按 E 开宝箱、破卷帘或呼唤大黄鸭；摸到大金按 G 塞进护肚安全袋，阵亡也不丢！' },
+        { icon: '🗺️', title: 'M 全景地图 · Q 嘎嘎千斤坠', desc: '按 M 查看 300m 歪汇全城撤离点；狂热蓄满 100% 按 Q 跳天轰碎周围敌人！' },
+      ];
+
+  if (grid) {
+    grid.replaceChildren(...cards.map((c) => {
+      const el = document.createElement('div');
+      el.className = 'tut-item';
+      el.innerHTML = `<div class="tut-icon">${c.icon}</div><div class="tut-copy"><strong>${c.title}</strong><p>${c.desc}</p></div>`;
+      return el;
+    }));
+  }
+  pushModal('tutorial', ui.tutorialScreen, '#tutorial-go-btn');
+}
+
 // ===================== 自定义键位 + 自动锁敌设置与动态键帽同步 =====================
 function syncKeybindLabels() {
   const k = (id) => formatKeyCode(activeKeybinds[id]);
+  const isTouch = Boolean(game?.isTouchDevice);
   document.querySelectorAll('[data-bind-key]').forEach((el) => {
     const id = el.getAttribute('data-bind-key');
     if (id && activeKeybinds[id]) el.textContent = k(id);
@@ -332,19 +431,23 @@ function syncKeybindLabels() {
   const bagHead = ui.bagHeadLabel;
   if (bagHead) {
     const chip = ui.keycardChip;
-    bagHead.textContent = `背包(${k('bag')}) `;
+    bagHead.textContent = isTouch ? '背包 ' : `背包(${k('bag')}) `;
     if (chip) bagHead.append(chip);
   }
   const mapLbl = $('#map-toggle-label');
-  if (mapLbl) mapLbl.textContent = `全景(${k('map')})`;
-  if (ui.revealQuickSafe) ui.revealQuickSafe.textContent = `塞安全袋(${k('safe_lock')})`;
+  if (mapLbl) mapLbl.textContent = isTouch ? '全景' : `全景(${k('map')})`;
+  if (ui.revealQuickSafe) ui.revealQuickSafe.textContent = isTouch ? '塞安全袋' : `塞安全袋(${k('safe_lock')})`;
   const line1 = $('#lobby-keybind-line1');
   if (line1) {
-    line1.textContent = `${k('move_up')}${k('move_left')}${k('move_down')}${k('move_right')} · ${k('fire')}开火 · ${k('reload')}换弹 · ${k('emote_laugh')}捧腹/${k('emote_think')}思考/${k('emote_glimpse')}一瞥 · ${k('map')}全景`;
+    line1.textContent = isTouch
+      ? '左摇杆不停走位 · 右红开火自动锁敌 · 闪身触发肚皮弹反'
+      : `${k('move_up')}${k('move_left')}${k('move_down')}${k('move_right')} · ${k('fire')}开火 · ${k('reload')}换弹 · ${k('emote_laugh')}捧腹/${k('emote_think')}思考/${k('emote_glimpse')}一瞥 · ${k('map')}全景`;
   }
   const line2 = $('#lobby-keybind-line2');
   if (line2) {
-    line2.textContent = `换弹金区点开火=过载 · ${k('dash')}弹反 · ${k('ult')}千斤坠 · ${k('interact')}互动 · ${k('auto_lock_toggle')}锁敌`;
+    line2.textContent = isTouch
+      ? '短按枪钮切枪 / 长按换弹 · 按住「道具」展开扇形滑选喝药与动作'
+      : `换弹金区点开火=过载 · ${k('dash')}弹反 · ${k('ult')}千斤坠 · ${k('interact')}互动 · ${k('auto_lock_toggle')}锁敌`;
   }
 }
 
@@ -363,6 +466,19 @@ function renderSettingsModal(hintMsg = '', isWarn = false) {
       : autoLockMode === 'off'
         ? '当前【已关闭】：纯手动瞄准（桌面跟随鼠标，手机按移动朝向）。'
         : `当前【手机自动】：检测到${game.isTouchDevice ? '触控环境（自动锁敌生效中）' : '桌面键鼠（默认手动，点击右上锁敌胶囊也可随时临时开启）'}。`;
+  }
+
+  const qualityMode = game.qualityMode || 'auto';
+  document.querySelectorAll('[data-quality]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.quality === qualityMode);
+  });
+  const qDesc = $('#settings-quality-desc');
+  if (qDesc) {
+    qDesc.textContent = qualityMode === 'cool'
+      ? '已强开【清凉稳帧】：最高 60fps + 精简离屏缓存，微信长时间游玩极省电不烫手。'
+      : qualityMode === 'high'
+        ? '已强开【高清原画】：全分辨率建筑与 3D 抗锯齿（旧手机或微信连玩较久可能偏热）。'
+        : `当前【智能自动】：${game.isTouchDevice ? '手机触控自动启用清凉稳帧' : '桌面端自动启用高清原画'}。`;
   }
 
   const hintEl = $('#keybind-hint');
@@ -1383,13 +1499,17 @@ function updateHud(status) {
   ui.mapToggleBtn.classList.toggle('active', status.overviewMode);
   ui.overviewHint.hidden = !status.overviewMode;
 
-  ui.charmStrip.replaceChildren();
-  for (const ch of status.charms) {
-    const tag = document.createElement('span');
-    tag.className = 'charm-badge';
-    tag.title = ch.desc;
-    tag.innerHTML = `<i>${getIconSvg(ch.id)}</i><span>${ch.name}</span>`;
-    ui.charmStrip.append(tag);
+  const charmSig = status.charms.map((ch) => ch.id).join(',');
+  if (charmSig !== lastCharmSig) {
+    lastCharmSig = charmSig;
+    ui.charmStrip.replaceChildren();
+    for (const ch of status.charms) {
+      const tag = document.createElement('span');
+      tag.className = 'charm-badge';
+      tag.title = ch.desc;
+      tag.innerHTML = `<i>${getIconSvg(ch.id)}</i><span>${ch.name}</span>`;
+      ui.charmStrip.append(tag);
+    }
   }
 
   const sodaN = status.consumables.soda || 0;
@@ -1398,6 +1518,62 @@ function updateHud(status) {
   ui.mintCount.textContent = mintN;
   ui.btnSoda.classList.toggle('empty', sodaN <= 0);
   ui.btnMint.classList.toggle('empty', mintN <= 0);
+
+  // Sync Portrait Single-Box Top HUD & Mobile Fan/Gun Controls
+  const charArt = getCharacterArtUrl(status.charId || 'naiwa', status.skinId || 'naiwa_default', status.emoteState || 'idle');
+  if (ui.phBar) {
+    ui.phHpVal.textContent = hpVal;
+    const hpColor = status.hp / status.maxHp < 0.34 ? 'var(--cinnabar)' : status.hp / status.maxHp < 0.65 ? 'var(--gold)' : 'var(--jade)';
+    ui.phHpVal.style.color = hpColor;
+    ui.phHpFill.style.width = `${Math.max(0, (status.hp / status.maxHp) * 100)}%`;
+    ui.phHpFill.style.background = hpColor;
+    if (ui.phPortraitImg.getAttribute('src') !== charArt) ui.phPortraitImg.setAttribute('src', charArt);
+    ui.phTimer.textContent = isEndless ? `第${status.endlessFloor}层` : formatTime(status.timeLeft);
+    ui.phAlert.textContent = isEndless ? `${status.endlessEnemiesLeft}怪` : `${Math.round(status.alert * 100)}%`;
+    ui.phTimePill.classList.toggle('danger', isHighAlert);
+    ui.phBagText.textContent = isEndless ? formatMoney(status.endlessGold) : `${status.bagCount}/${status.maxBag}`;
+    ui.phBagVal.textContent = isEndless ? '' : formatMoney(status.bagValue);
+    ui.phLockBtn.classList.toggle('active', Boolean(status.autoLockActive));
+    ui.phLockBtn.textContent = status.autoLockActive ? '🎯' : '⌖';
+    ui.phMapBtn.classList.toggle('active', Boolean(status.overviewMode));
+    ui.phZoneDot.style.background = status.interiorName ? '#E5A218' : status.zone.color;
+    ui.phZoneName.textContent = status.interiorName ? `室内·${status.interiorName}` : (status.zone.short || status.zone.name);
+    ui.phZoneRisk.textContent = isEndless ? `剩${status.endlessEnemiesLeft}怪` : (isHighAlert ? '高危' : status.zone.risk);
+  }
+  if (ui.landLockBtn && ui.landLockState) {
+    ui.landLockBtn.classList.toggle('active', Boolean(status.autoLockActive));
+    ui.landLockState.textContent = status.autoLockActive ? '锁敌开' : '锁敌关';
+  }
+  if (ui.fanWheel) {
+    const totalSupplies = sodaN + mintN;
+    ui.mobileItemSub.textContent = totalSupplies > 0 ? `×${totalSupplies} 按住扇形` : '动作 · 扇形';
+    ui.fanSodaCnt.textContent = `×${sodaN}`;
+    ui.fanMintCnt.textContent = `×${mintN}`;
+    const laughCd = status.emoteCds?.laugh || 0;
+    const thinkCd = status.emoteCds?.think || 0;
+    ui.fanLaughCd.textContent = laughCd > 0 ? `${laughCd.toFixed(0)}s` : '';
+    ui.fanThinkCd.textContent = thinkCd > 0 ? `${thinkCd.toFixed(0)}s` : '';
+    ui.fanNodes[0]?.classList.toggle('empty', sodaN <= 0);
+    ui.fanNodes[1]?.classList.toggle('empty', mintN <= 0);
+    ui.fanNodes[2]?.classList.toggle('cooling', laughCd > 0);
+    ui.fanNodes[3]?.classList.toggle('cooling', thinkCd > 0);
+  }
+  if (ui.mobileGunBtn && status.weapon) {
+    const wp = status.weapon;
+    if (lastMobileGunIconId !== wp.id) {
+      lastMobileGunIconId = wp.id;
+      const svg = getIconSvg(wp.id, '');
+      if (svg && ui.mobileGunIcon) ui.mobileGunIcon.innerHTML = svg;
+    }
+    ui.mobileGunBtn.classList.toggle('reloading', status.reloadTimer > 0);
+    ui.mobileGunBtn.classList.toggle('overload', status.overloadTimer > 0);
+    ui.mobileGunName.textContent = wp.shortName;
+    ui.mobileGunAmmo.textContent = wp.magSize <= 0
+      ? '近战 · 点按切枪'
+      : status.reloadTimer > 0
+        ? '换弹中!'
+        : `${wp.ammo}/${wp.maxAmmo} 短切/长换`;
+  }
 
   if (status.combo >= 2) {
     ui.comboBanner.hidden = false;
@@ -1511,12 +1687,14 @@ function updateHud(status) {
       if (status.interactHeld && status.shutterProgress > 0.02) { searchActive = true; searchPct = pct; searchText = '正在破解骑楼密码卷帘门…'; }
     } else if (t.kind === 'traffic_pole') {
       ui.interact.style.setProperty('--charge', '0%');
-      ui.interactLabel.textContent = '按 E 切换红绿灯';
+      ui.interactLabel.textContent = status.isTouchDevice ? '点按切换红绿灯' : '按 E 切换红绿灯';
       ui.interactHint.textContent = t.mode === 'turbo' ? '当前：狂飙撞怪模式' : t.mode === 'stop' ? '当前：红灯全停' : '可切绿灯撞怪 / 红灯停流';
     } else if (t.kind === 'duck_buoy') {
       ui.interact.classList.add('high-value');
       ui.interact.style.setProperty('--charge', '0%');
-      ui.interactLabel.textContent = t.docked ? '按 E 领鸭背紫箱!' : t.summoned ? '小黄鸭游来中…' : '按 E 召巨型小黄鸭';
+      ui.interactLabel.textContent = status.isTouchDevice
+        ? (t.docked ? '点按领鸭背紫箱!' : t.summoned ? '小黄鸭游来中…' : '点按召巨型小黄鸭')
+        : (t.docked ? '按 E 领鸭背紫箱!' : t.summoned ? '小黄鸭游来中…' : '按 E 召巨型小黄鸭');
       ui.interactHint.textContent = t.docked ? '必出稀有/传说藏品 + 紫武' : '泳池小机关';
     } else if (t.kind === 'vending') {
       const pct = Math.min(100, status.vendingProgress * 100);
@@ -1527,7 +1705,7 @@ function updateHud(status) {
     } else if (t.kind === 'indoor_prop') {
       ui.interact.classList.add('high-value');
       ui.interact.style.setProperty('--charge', '0%');
-      ui.interactLabel.textContent = `按 ${formatKeyCode(activeKeybinds.interact)} ${t.name}`;
+      ui.interactLabel.textContent = status.isTouchDevice ? `点击 ${t.name}` : `按 ${formatKeyCode(activeKeybinds.interact)} ${t.name}`;
       ui.interactHint.textContent = t.propKind === 'soup_stove' ? `喝老汤回 25 血 · 剩 ${t.usesLeft} 次` : t.propKind === 'fridge_soda' ? '免费白嫖 1 瓶快乐水！' : `剩 ${t.usesLeft} 次 · 抽出稀有藏品`;
     }
   }
@@ -1538,22 +1716,32 @@ function updateHud(status) {
     ui.searchFill.style.width = `${searchPct}%`;
   }
 
-  ui.radarExits.replaceChildren();
-  for (const ex of status.radarExits) {
-    const dot = document.createElement('i');
-    dot.className = 'radar-exit-dot';
-    dot.style.background = ex.color;
-    dot.style.left = `${50 + Math.cos(ex.ang) * 37}%`;
-    dot.style.top = `${50 + Math.sin(ex.ang) * 37}%`;
-    ui.radarExits.append(dot);
-  }
-  ui.radarEnemies.replaceChildren();
-  for (const e of status.radarEnemies) {
-    const dot = document.createElement('i');
-    dot.className = `radar-enemy-dot${e.elite ? ' elite' : ''}`;
-    dot.style.left = `${50 + e.dx * 40}%`;
-    dot.style.top = `${50 + e.dz * 40}%`;
-    ui.radarEnemies.append(dot);
+  if (!status.isTouchDevice) {
+    const exitSig = status.radarExits.map((ex) => `${ex.color}:${Math.round(ex.ang * 10)}`).join('|');
+    if (exitSig !== lastExitSig) {
+      lastExitSig = exitSig;
+      ui.radarExits.replaceChildren();
+      for (const ex of status.radarExits) {
+        const dot = document.createElement('i');
+        dot.className = 'radar-exit-dot';
+        dot.style.background = ex.color;
+        dot.style.left = `${50 + Math.cos(ex.ang) * 37}%`;
+        dot.style.top = `${50 + Math.sin(ex.ang) * 37}%`;
+        ui.radarExits.append(dot);
+      }
+    }
+    const enemySig = status.radarEnemies.map((e) => `${Math.round(e.dx * 15)},${Math.round(e.dz * 15)},${e.elite ? 1 : 0}`).join('|');
+    if (enemySig !== lastEnemySig) {
+      lastEnemySig = enemySig;
+      ui.radarEnemies.replaceChildren();
+      for (const e of status.radarEnemies) {
+        const dot = document.createElement('i');
+        dot.className = `radar-enemy-dot${e.elite ? ' elite' : ''}`;
+        dot.style.left = `${50 + e.dx * 40}%`;
+        dot.style.top = `${50 + e.dz * 40}%`;
+        ui.radarEnemies.append(dot);
+      }
+    }
   }
 }
 
@@ -1687,20 +1875,62 @@ function recomputeMovement() {
   game.setMove(x, y);
 }
 
+function closeFanWheel() {
+  fanPointer = null;
+  fanSelectedAction = null;
+  fanLastHoverIdx = -1;
+  ui.rightControls?.classList.remove('fan-open');
+  ui.fanWheel?.classList.remove('open');
+  ui.mobileItemBtn?.classList.remove('fan-anchor-active');
+  ui.fanCancelHint?.classList.remove('active');
+  ui.fanNodes.forEach((n) => n.classList.remove('hot'));
+}
+
 function clearInputs() {
   keys.clear();
   game.cancelHoldActions();
   joyPointer = null;
   ui.knob.style.transform = 'translate(0, 0)';
+  closeFanWheel();
+}
+
+async function launchRunWith3DGate() {
+  if (launchBusy) return;
+  launchBusy = true;
+  try {
+    const snap = game.getProfileSnapshot();
+    const charId = snap.selectedChar || 'naiwa';
+    const chCfg = getCharacterById(charId);
+    if (!isCharacter3DReady(charId)) {
+      if (ui.heroGateTitle) ui.heroGateTitle.textContent = `正在召唤真 3D ${chCfg.name} 出阵…`;
+      if (ui.heroGateSub) ui.heroGateSub.textContent = '首次加载 3D 骨骼模型，确保 100% 立体不回退';
+      if (ui.heroGate) ui.heroGate.hidden = false;
+      const timer = new Promise((res) => window.setTimeout(() => res({ ok: false, timedOut: true }), 8000));
+      const res = await Promise.race([preloadCharacterGLB(charId), timer]);
+      if (ui.heroGate) ui.heroGate.hidden = true;
+      if (!res?.ok) {
+        showToast('网络较慢，3D 模型仍在后台加急拉取中…');
+      }
+    }
+    clearReceiptAnims();
+    clearModals();
+    shell.classList.remove('high-alert', 'extract-climax');
+    ui.start.hidden = true;
+    ui.hud.classList.add('active');
+    game.startRun();
+  } finally {
+    launchBusy = false;
+  }
 }
 
 function startRun() {
-  clearReceiptAnims();
-  clearModals();
-  shell.classList.remove('high-alert', 'extract-climax');
-  ui.start.hidden = true;
-  ui.hud.classList.add('active');
-  game.startRun();
+  const prefs = loadControlPrefs();
+  if (!prefs.tutorialSeen && !tutorialShownThisSession) {
+    tutorialShownThisSession = true;
+    openTutorialModal(true);
+    return;
+  }
+  launchRunWith3DGate();
 }
 
 // Lobby mode switchers
@@ -1721,7 +1951,11 @@ game.addEventListener('hud', (e) => updateHud(e.detail));
 game.addEventListener('toast', (e) => showToast(e.detail));
 game.addEventListener('loot-reveal', (e) => showLootReveal(e.detail));
 game.addEventListener('ad-spam', (e) => spawnPopupAd(e.detail));
-game.addEventListener('profile-change', () => updateHomeStats());
+game.addEventListener('profile-change', () => {
+  updateHomeStats();
+  const chId = game.getProfileSnapshot().selectedChar || 'naiwa';
+  preloadCharacterGLB(chId);
+});
 game.addEventListener('weapon-swap', (e) => {
   const btn = ui.weaponButtons[e.detail.index];
   if (!btn) return;
@@ -1896,6 +2130,22 @@ $('#pause-button').addEventListener('click', () => game.pause());
 $('#resume-button').addEventListener('click', () => popModal());
 $('#pause-sound-btn').addEventListener('click', () => setSound(!soundEnabled));
 $('#pause-motion-btn').addEventListener('click', () => { game.setReducedMotion(!game.juice.reducedMotion); syncPauseToggles(); });
+$('#pause-tutorial-btn')?.addEventListener('click', () => openTutorialModal(false));
+$('#lobby-tutorial-btn')?.addEventListener('click', () => openTutorialModal(false));
+$('#close-tutorial')?.addEventListener('click', () => popModal());
+ui.tutorialScreen?.addEventListener('click', (e) => { if (e.target === ui.tutorialScreen) popModal(); });
+$('#tutorial-go-btn')?.addEventListener('click', () => {
+  const skipEl = $('#tutorial-dont-show');
+  if (skipEl) {
+    const prev = loadControlPrefs();
+    saveControlPrefs({ ...prev, tutorialSeen: Boolean(skipEl.checked) });
+  }
+  const shouldLaunch = pendingLaunchAfterTutorial;
+  pendingLaunchAfterTutorial = false;
+  popModal();
+  if (shouldLaunch) launchRunWith3DGate();
+});
+
 $('#pause-settings-btn')?.addEventListener('click', openSettingsModal);
 $('#lobby-settings-btn')?.addEventListener('click', openSettingsModal);
 $('#close-settings')?.addEventListener('click', () => popModal());
@@ -1908,6 +2158,25 @@ document.querySelectorAll('[data-autolock]').forEach((btn) => {
     renderSettingsModal();
   });
 });
+document.querySelectorAll('[data-quality]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sfx.uiClick();
+    game.setQualityMode(btn.dataset.quality);
+    renderSettingsModal();
+  });
+});
+ui.phBagBtn?.addEventListener('click', () => {
+  if (game.gameMode === 'endless') return;
+  if (modalStack.includes('bag')) popModal();
+  else openBagDrawer();
+});
+ui.phLockBtn?.addEventListener('click', () => game.toggleAutoLockQuick());
+ui.landLockBtn?.addEventListener('click', () => game.toggleAutoLockQuick());
+ui.phMapBtn?.addEventListener('click', () => game.toggleOverview());
+ui.phPauseBtn?.addEventListener('click', () => game.pause());
+ui.phRotateChip?.addEventListener('click', () => {
+  $('#rotate-hint')?.classList.remove('dismissed');
+});
 $('#reset-keybinds-btn')?.addEventListener('click', () => {
   sfx.uiClick();
   activeKeybinds = resetKeybinds();
@@ -1918,7 +2187,11 @@ $('#reset-keybinds-btn')?.addEventListener('click', () => {
 ui.btnAutoLock?.addEventListener('click', () => game.toggleAutoLockQuick());
 ui.btnCycleLock?.addEventListener('click', () => game.cycleLockTarget());
 window.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') game.markTouchUsed();
+  if (e.pointerType === 'touch') {
+    const wasTouch = game.isTouchDevice;
+    game.markTouchUsed();
+    if (!wasTouch) syncKeybindLabels();
+  }
 }, { passive: true });
 $('#pause-home-button').addEventListener('click', () => {
   clearReceiptAnims();
@@ -1964,6 +2237,124 @@ function bindHold(btn, onStart, onEnd) {
 }
 bindHold($('#fire-button'), () => game.setFireHeld(true), () => game.setFireHeld(false));
 bindHold(ui.interact, () => game.setInteractHeld(true), () => game.setInteractHeld(false));
+
+// Mobile Gun Button: Short tap cycles unlocked weapon, Long press (>=280ms) triggers manual reload!
+if (ui.mobileGunBtn) {
+  let gunPointer = null;
+  let gunHoldTimer = 0;
+  let gunLongFired = false;
+  const clearGunPress = () => {
+    window.clearTimeout(gunHoldTimer);
+    gunHoldTimer = 0;
+    gunPointer = null;
+  };
+  ui.mobileGunBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    gunPointer = e.pointerId;
+    gunLongFired = false;
+    ui.mobileGunBtn.setPointerCapture?.(e.pointerId);
+    window.clearTimeout(gunHoldTimer);
+    gunHoldTimer = window.setTimeout(() => {
+      gunLongFired = true;
+      game.manualReload();
+      navigator.vibrate?.(12);
+    }, 280);
+  });
+  ui.mobileGunBtn.addEventListener('pointerup', (e) => {
+    if (gunPointer !== e.pointerId) return;
+    const didLong = gunLongFired;
+    clearGunPress();
+    if (!didLong) game.cycleWeapon();
+  });
+  for (const ev of ['pointercancel', 'lostpointercapture']) {
+    ui.mobileGunBtn.addEventListener(ev, clearGunPress);
+  }
+}
+
+// Mobile Item Button: Naruto / ZZZ Style In-Place Fan Sub-Skills (Zero Walk Interruption!)
+if (ui.mobileItemBtn && ui.fanWheel) {
+  const evalFanHover = (clientX, clientY) => {
+    const anchorRect = ui.mobileItemBtn.getBoundingClientRect();
+    const acx = anchorRect.left + anchorRect.width * 0.5;
+    const acy = anchorRect.top + anchorRect.height * 0.5;
+    const anchorDist = Math.hypot(clientX - acx, clientY - acy);
+
+    if (anchorDist < 26 || anchorDist > 215) {
+      fanSelectedAction = null;
+      fanLastHoverIdx = -1;
+      ui.fanNodes.forEach((n) => n.classList.remove('hot'));
+      ui.fanCancelHint?.classList.add('active');
+      return;
+    }
+
+    let bestNode = null;
+    let bestDist = 72;
+    let bestIdx = -1;
+    ui.fanNodes.forEach((node, idx) => {
+      const r = node.getBoundingClientRect();
+      const nx = r.left + r.width * 0.5;
+      const ny = r.top + r.height * 0.5;
+      const d = Math.hypot(clientX - nx, clientY - ny);
+      if (d < bestDist) {
+        bestDist = d;
+        bestNode = node;
+        bestIdx = idx;
+      }
+    });
+
+    ui.fanNodes.forEach((n) => n.classList.toggle('hot', n === bestNode));
+    if (bestNode) {
+      ui.fanCancelHint?.classList.remove('active');
+      fanSelectedAction = bestNode.dataset.fanAction || null;
+      if (bestIdx !== fanLastHoverIdx) {
+        fanLastHoverIdx = bestIdx;
+        navigator.vibrate?.(8);
+      }
+    } else {
+      fanSelectedAction = null;
+      fanLastHoverIdx = -1;
+      ui.fanCancelHint?.classList.add('active');
+    }
+  };
+
+  ui.mobileItemBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (game.state !== 'playing') return;
+    fanPointer = e.pointerId;
+    fanSelectedAction = null;
+    fanLastHoverIdx = -1;
+    ui.mobileItemBtn.setPointerCapture?.(e.pointerId);
+    ui.rightControls?.classList.add('fan-open');
+    ui.fanWheel.classList.add('open');
+    ui.mobileItemBtn.classList.add('fan-anchor-active');
+    ui.fanCancelHint?.classList.add('active');
+    sfx.uiClick();
+  });
+
+  ui.mobileItemBtn.addEventListener('pointermove', (e) => {
+    if (fanPointer !== e.pointerId) return;
+    evalFanHover(e.clientX, e.clientY);
+  });
+
+  ui.mobileItemBtn.addEventListener('pointerup', (e) => {
+    if (fanPointer !== e.pointerId) return;
+    evalFanHover(e.clientX, e.clientY);
+    const chosen = fanSelectedAction;
+    closeFanWheel();
+    if (chosen === 'soda') game.useConsumable('soda');
+    else if (chosen === 'mint') game.useConsumable('mint');
+    else if (chosen === 'laugh') game.triggerEmote('laugh');
+    else if (chosen === 'think') game.triggerEmote('think');
+    else if (!fanHintedTap) {
+      fanHintedTap = true;
+      showToast('按住「道具」向左上扇形滑选即可服用或做动作！');
+    }
+  });
+
+  for (const ev of ['pointercancel', 'lostpointercapture']) {
+    ui.mobileItemBtn.addEventListener(ev, () => closeFanWheel());
+  }
+}
 
 const worldEl = $('#world');
 worldEl.addEventListener('pointermove', (e) => {

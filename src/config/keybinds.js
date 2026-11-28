@@ -140,13 +140,23 @@ export function findActionByCode(map, code) {
 }
 
 export function loadControlPrefs() {
-  const def = { autoLockMode: 'auto' }; // 'auto' (touch auto-on) | 'on' | 'off'
+  const def = {
+    autoLockMode: 'auto', // 'auto' (touch auto-on) | 'on' | 'off'
+    qualityMode: 'auto',  // 'auto' (mobile cool-60 / desktop high) | 'cool' | 'high'
+    tutorialSeen: false,
+  };
   try {
     const raw = localStorage.getItem(CONTROL_PREFS_STORAGE_KEY);
     if (!raw) return def;
     const parsed = JSON.parse(raw);
     if (['auto', 'on', 'off'].includes(parsed?.autoLockMode)) {
-      return { autoLockMode: parsed.autoLockMode };
+      def.autoLockMode = parsed.autoLockMode;
+    }
+    if (['auto', 'cool', 'high'].includes(parsed?.qualityMode)) {
+      def.qualityMode = parsed.qualityMode;
+    }
+    if (typeof parsed?.tutorialSeen === 'boolean') {
+      def.tutorialSeen = parsed.tutorialSeen;
     }
   } catch { /* ignore */ }
   return def;

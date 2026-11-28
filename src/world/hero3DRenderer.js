@@ -12,20 +12,22 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COS_Y, SIN_Y, SIN_P, COS_P } from './isoMath.js';
 import { createWeapon3DSet } from './weapon3DMeshes.js';
 
-const RENDER_RES = 320;
 const MODEL_IDS = ['naiwa', 'naishu', 'naidan', 'naikang'];
 
+let renderProfile = 'high'; // 'high' | 'mobile'
+let renderRes = 320;
 let renderer = null;
 let scene = null;
 let camera = null;
 let stageRoot = null;
 let fallbackTimer = null;
 let contextLost = false;
+let contextLostAt = 0;
 let webglUnavailable = false;
 let preloadStarted = false;
 
 const loader = new GLTFLoader();
-const modelStore = new Map(); // charId -> { status, root, mixer, clips, actions, faceNodes, skinNodes, boneNames }
+const modelStore = new Map(); // charId -> { status, retries, gltf, entry, promise, waiters }
 const activeInstances = {
   game: { charId: null, currentClip: '', currentFace: '', currentSkin: '', currentYaw: 0, initialized: false },
   roster: { charId: null, currentClip: '', currentFace: '', currentSkin: '', lastTickMs: 0 },
@@ -34,20 +36,51 @@ const activeInstances = {
 // Also cache cloned runtime state for roster if roster shows a different char or pose simultaneously
 const rosterStore = new Map();
 
+export function setHeroRenderProfile(mode = 'high') {
+  const next = mode === 'mobile' ? 'mobile' : 'high';
+  if (next === renderProfile && renderer) return;
+  renderProfile = next;
+  renderRes = next === 'mobile' ? 240 : 320;
+  if (renderer) {
+    try {
+      renderer.dispose();
+    } catch { /* ignore */ }
+    renderer = null;
+    scene = null;
+    camera = null;
+    stageRoot = null;
+  }
+}
+
+export function isWebGLUnavailable() {
+  return webglUnavailable;
+}
+
 function ensureRenderer() {
   if (webglUnavailable) return false;
+  if (contextLost && renderer && Date.now() - contextLostAt > 1200) {
+    try {
+      renderer.dispose();
+    } catch { /* ignore */ }
+    renderer = null;
+    scene = null;
+    camera = null;
+    stageRoot = null;
+    contextLost = false;
+  }
   if (renderer) return !contextLost;
 
   try {
     const offCanvas = document.createElement('canvas');
+    const isMobile = renderProfile === 'mobile';
     renderer = new THREE.WebGLRenderer({
       canvas: offCanvas,
       alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !isMobile,
+      powerPreference: isMobile ? 'default' : 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setSize(RENDER_RES, RENDER_RES, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.15 : 1.5));
+    renderer.setSize(renderRes, renderRes, false);
     renderer.setClearColor(0x000000, 0);
     // Preserve authentic soft-vinyl mango-yellow (#EDB226) & cream belly (#F7E4C0) with zero ACES washout!
     renderer.toneMapping = THREE.NoToneMapping;
@@ -56,6 +89,7 @@ function ensureRenderer() {
     offCanvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       contextLost = true;
+      contextLostAt = Date.now();
     });
     offCanvas.addEventListener('webglcontextrestored', () => {
       contextLost = false;
@@ -210,37 +244,93 @@ function shortestAngleDiff(from, to) {
   return d;
 }
 
-function loadCharacterGLB(charId) {
-  if (modelStore.has(charId)) return modelStore.get(charId);
-  const record = { status: 'loading', gltf: null, entry: null };
-  modelStore.set(charId, record);
-
+function startGLBFetch(charId, record, maxRetries = 3) {
+  record.status = 'loading';
+  const attempt = record.retries || 0;
   loader.load(
     `./assets/models/hero_${charId}.glb`,
     (gltf) => {
       record.status = 'ready';
+      record.retries = 0;
       record.gltf = gltf;
       record.entry = setupRigInstance(gltf.scene, gltf.animations || []);
-      // Activate Idle immediately so first render is already in natural rest pose
       const idle = record.entry.actions.get('Idle');
       if (idle) idle.play();
       exposeDebugProbe();
+      if (record.waiters?.length) {
+        record.waiters.splice(0).forEach((resolve) => resolve({ ok: true, charId, record }));
+      }
+      record.promise = null;
     },
     undefined,
     (err) => {
-      record.status = 'error';
-      console.warn(`[hero3D] Failed to load hero_${charId}.glb:`, err);
+      console.warn(`[hero3D] Load attempt ${attempt + 1} failed for hero_${charId}.glb:`, err);
+      if (attempt < maxRetries) {
+        record.retries = attempt + 1;
+        const delayMs = 420 * Math.pow(2, attempt);
+        window.setTimeout(() => {
+          if (record.status !== 'ready') startGLBFetch(charId, record, maxRetries);
+        }, delayMs);
+      } else {
+        record.status = 'retryable';
+        record.retries = 0;
+        if (record.waiters?.length) {
+          record.waiters.splice(0).forEach((resolve) => resolve({ ok: false, charId, record, err }));
+        }
+        record.promise = null;
+      }
     }
   );
+}
+
+function loadCharacterGLB(charId) {
+  const existing = modelStore.get(charId);
+  if (existing) {
+    if (existing.status === 'retryable') {
+      startGLBFetch(charId, existing, 3);
+    }
+    return existing;
+  }
+  const record = { status: 'loading', retries: 0, gltf: null, entry: null, waiters: [], promise: null };
+  modelStore.set(charId, record);
+  startGLBFetch(charId, record, 3);
   return record;
 }
 
-export function preloadHero3DModels() {
+export function preloadCharacterGLB(charId = 'naiwa') {
+  ensureRenderer();
+  const id = MODEL_IDS.includes(charId) ? charId : 'naiwa';
+  const rec = loadCharacterGLB(id);
+  if (rec.status === 'ready' && rec.entry) {
+    return Promise.resolve({ ok: true, charId: id, record: rec });
+  }
+  if (!rec.promise) {
+    rec.promise = new Promise((resolve) => {
+      rec.waiters.push(resolve);
+    });
+  }
+  return rec.promise;
+}
+
+export function isCharacter3DReady(charId = 'naiwa') {
+  const id = MODEL_IDS.includes(charId) ? charId : 'naiwa';
+  const rec = modelStore.get(id);
+  return Boolean(rec && rec.status === 'ready' && rec.entry && !contextLost && !webglUnavailable);
+}
+
+export function preloadHero3DModels(priorityCharId = 'naiwa') {
   if (preloadStarted) return;
   preloadStarted = true;
   ensureRenderer();
-  for (const id of MODEL_IDS) {
-    loadCharacterGLB(id);
+  const primary = MODEL_IDS.includes(priorityCharId) ? priorityCharId : 'naiwa';
+  loadCharacterGLB(primary);
+  // Defer remaining hero GLBs cleanly until high-mode or after primary settles so mobile 4G isn't choked
+  if (renderProfile !== 'mobile') {
+    window.setTimeout(() => {
+      for (const id of MODEL_IDS) {
+        if (id !== primary) loadCharacterGLB(id);
+      }
+    }, 1800);
   }
 }
 
