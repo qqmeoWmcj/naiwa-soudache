@@ -1460,7 +1460,10 @@ function updateHud(status) {
   }
 
   ui.zoneDot.style.background = status.interiorName ? '#E5A218' : status.zone.color;
-  ui.zoneName.textContent = status.interiorName ? `室内 · ${status.interiorName}` : status.zone.name;
+  const isShortLand = shell.classList.contains('is-short-landscape');
+  ui.zoneName.textContent = status.interiorName
+    ? (isShortLand ? status.interiorName : `室内 · ${status.interiorName}`)
+    : (isShortLand ? (status.zone.short || status.zone.name) : status.zone.name);
   const isHighAlert = !isEndless && status.alert >= 0.65;
   ui.alertCaption.textContent = isEndless ? `剩 ${status.endlessEnemiesLeft} 怪` : status.alert >= 0.72 ? '大闹钟追击' : isHighAlert ? '高警戒' : status.zone.risk;
   ui.alertCaption.classList.toggle('high', isHighAlert || isEndless);
@@ -1705,8 +1708,53 @@ function updateHud(status) {
     } else if (t.kind === 'indoor_prop') {
       ui.interact.classList.add('high-value');
       ui.interact.style.setProperty('--charge', '0%');
-      ui.interactLabel.textContent = status.isTouchDevice ? `点击 ${t.name}` : `按 ${formatKeyCode(activeKeybinds.interact)} ${t.name}`;
+      ui.interactLabel.textContent = status.isTouchDevice ? `点按 ${t.name}` : `按 ${formatKeyCode(activeKeybinds.interact)} ${t.name}`;
       ui.interactHint.textContent = t.propKind === 'soup_stove' ? `喝老汤回 25 血 · 剩 ${t.usesLeft} 次` : t.propKind === 'fridge_soda' ? '免费白嫖 1 瓶快乐水！' : `剩 ${t.usesLeft} 次 · 抽出稀有藏品`;
+    } else if (t.kind === 'street_prop') {
+      ui.interact.classList.toggle('high-value', ['rummage_bin', 'power_box', 'tea_stall'].includes(t.propKind));
+      ui.interact.style.setProperty('--charge', '0%');
+      const actPrefix = status.isTouchDevice ? '点按' : `按 ${formatKeyCode(activeKeybinds.interact)} `;
+      const verbMap = {
+        hydrant: `${actPrefix}拧爆水栓`,
+        rummage_bin: `${actPrefix}翻找箱子`,
+        tea_stall: `${actPrefix}喝一口凉茶`,
+        speaker: `${actPrefix}开大喇叭`,
+        bounce_pad: `${actPrefix}弹簧起跳`,
+        bench: `${actPrefix}长椅小憩`,
+        power_box: `${actPrefix}爆破配电箱`,
+      };
+      const hintMap = {
+        hydrant: '喷水击退 + 挂潮湿易伤！可射击引爆',
+        rummage_bin: '翻出私房钱或补给 · 可拍打开箱',
+        tea_stall: '回 18 血 + 退 10% 警戒 · 打翻减速怪',
+        speaker: '广场舞诱饵吸引 18m 怪 · 可打响',
+        bounce_pad: '踩上也弹！凌空免伤+提速冲刺',
+        bench: '小憩回 10 血 + 12% 狂热能量',
+        power_box: '电弧麻痹 · 湿身怪双倍感电伤害！',
+      };
+      ui.interactLabel.textContent = verbMap[t.propKind] || `${actPrefix}${t.name}`;
+      ui.interactHint.textContent = hintMap[t.propKind] || '街头趣味互动机关';
+    } else if (t.kind === 'tree') {
+      ui.interact.style.setProperty('--charge', '0%');
+      const actPrefix = status.isTouchDevice ? '点按' : `按 ${formatKeyCode(activeKeybinds.interact)} `;
+      ui.interactLabel.textContent = t.looted ? `${actPrefix}摇树看落花` : `${actPrefix}大力摇树`;
+      ui.interactHint.textContent = t.looted ? '花瓣簌簌飘落 · 亦可开火震树' : '首次摇树掉硬币/子弹或快乐水！';
+    } else if (t.kind === 'umbrella') {
+      ui.interact.style.setProperty('--charge', '0%');
+      const actPrefix = status.isTouchDevice ? '点按' : `按 ${formatKeyCode(activeKeybinds.interact)} `;
+      ui.interactLabel.textContent = t.collapsed ? `${actPrefix}撑开太阳伞` : `${actPrefix}弹开太阳伞`;
+      ui.interactHint.textContent = '伞面弹性弹开周边小怪 + 摸伞座私房钱';
+    } else if (t.kind === 'shopfront') {
+      ui.interact.classList.add('high-value');
+      ui.interact.style.setProperty('--charge', '0%');
+      const actPrefix = status.isTouchDevice ? '点按' : `按 ${formatKeyCode(activeKeybinds.interact)} `;
+      ui.interactLabel.textContent = `${actPrefix}薅【${t.sign}】`;
+      ui.interactHint.textContent = '门店小彩蛋：白嫖试吃/狂热/代金券！';
+    } else if (t.kind === 'vehicle') {
+      ui.interact.style.setProperty('--charge', '0%');
+      const actPrefix = status.isTouchDevice ? '点按' : `按 ${formatKeyCode(activeKeybinds.interact)} `;
+      ui.interactLabel.textContent = `${actPrefix}冲司机挥手`;
+      ui.interactHint.textContent = '礼貌让行 +5%狂热 · 开枪/拍打催促鸣笛!';
     }
   }
 
@@ -1875,13 +1923,27 @@ function recomputeMovement() {
   game.setMove(x, y);
 }
 
+let lastTouchInteractionAt = -10000;
+const activeTouchClearCallbacks = [];
+
+function noteTouchInteraction() {
+  lastTouchInteractionAt = performance.now();
+  const wasTouch = game.isTouchDevice;
+  game.markTouchUsed?.();
+  if (!wasTouch) syncKeybindLabels();
+}
+
+function shouldRunMouseAction() {
+  return performance.now() - lastTouchInteractionAt >= 650;
+}
+
 function closeFanWheel() {
   fanPointer = null;
   fanSelectedAction = null;
   fanLastHoverIdx = -1;
   ui.rightControls?.classList.remove('fan-open');
   ui.fanWheel?.classList.remove('open');
-  ui.mobileItemBtn?.classList.remove('fan-anchor-active');
+  ui.mobileItemBtn?.classList.remove('fan-anchor-active', 'touch-pressed');
   ui.fanCancelHint?.classList.remove('active');
   ui.fanNodes.forEach((n) => n.classList.remove('hot'));
 }
@@ -1891,6 +1953,7 @@ function clearInputs() {
   game.cancelHoldActions();
   joyPointer = null;
   ui.knob.style.transform = 'translate(0, 0)';
+  activeTouchClearCallbacks.forEach((fn) => fn());
   closeFanWheel();
 }
 
@@ -2052,10 +2115,28 @@ document.querySelectorAll('[data-demo-emote]').forEach((btn) => {
   });
 });
 
+function bindInstantTap(el, handler) {
+  if (!el) return;
+  const clearPressed = () => el.classList.remove('touch-pressed');
+  el.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    noteTouchInteraction();
+    el.classList.add('touch-pressed');
+    handler(e);
+  }, { passive: false });
+  el.addEventListener('touchend', clearPressed, { passive: true });
+  el.addEventListener('touchcancel', clearPressed, { passive: true });
+  el.addEventListener('click', (e) => {
+    if (!shouldRunMouseAction()) return;
+    handler(e);
+  });
+}
+
 // In-game classic emote action buttons (Z / X / V)
-$('#btn-emote-laugh')?.addEventListener('click', () => game.triggerEmote('laugh'));
-$('#btn-emote-think')?.addEventListener('click', () => game.triggerEmote('think'));
-$('#btn-emote-glimpse')?.addEventListener('click', () => game.triggerEmote('glimpse'));
+bindInstantTap($('#btn-emote-laugh'), () => game.triggerEmote('laugh'));
+bindInstantTap($('#btn-emote-think'), () => game.triggerEmote('think'));
+bindInstantTap($('#btn-emote-glimpse'), () => game.triggerEmote('glimpse'));
 $('#sell-all-stash-btn').addEventListener('click', () => { game.sellAllStashLoot(); renderStashModal('upgrade'); });
 $('#stash-launch-btn').addEventListener('click', () => {
   game.setGameMode('extraction');
@@ -2090,7 +2171,7 @@ $('#tab-museum').addEventListener('click', () => { sfx.uiClick(); renderArchive(
 $('#tab-bestiary').addEventListener('click', () => { sfx.uiClick(); renderArchive('bestiary'); });
 ui.archive.addEventListener('click', (e) => { if (e.target === ui.archive) popModal(); });
 
-ui.bagCard.addEventListener('click', () => {
+bindInstantTap(ui.bagCard, () => {
   if (game.gameMode === 'endless') return;
   if (modalStack.includes('bag')) popModal();
   else openBagDrawer();
@@ -2116,17 +2197,17 @@ safeSlotDropEl.addEventListener('drop', (e) => {
   }
 });
 
-ui.revealQuickSafe.addEventListener('click', () => {
+bindInstantTap(ui.revealQuickSafe, () => {
   if (game.quickLockLatestToSafe()) {
     ui.revealQuickSafe.hidden = true;
     ui.revealDesc.textContent = '已锁入护肚安全袋（阵亡不丢）！';
   }
 });
 
-ui.reloadChip.addEventListener('click', () => game.manualReload());
-ui.mapToggleBtn.addEventListener('click', () => game.toggleOverview());
-ui.radarCard.addEventListener('click', () => game.toggleOverview());
-$('#pause-button').addEventListener('click', () => game.pause());
+bindInstantTap(ui.reloadChip, () => game.manualReload());
+bindInstantTap(ui.mapToggleBtn, () => game.toggleOverview());
+bindInstantTap(ui.radarCard, () => game.toggleOverview());
+bindInstantTap($('#pause-button'), () => game.pause());
 $('#resume-button').addEventListener('click', () => popModal());
 $('#pause-sound-btn').addEventListener('click', () => setSound(!soundEnabled));
 $('#pause-motion-btn').addEventListener('click', () => { game.setReducedMotion(!game.juice.reducedMotion); syncPauseToggles(); });
@@ -2165,16 +2246,16 @@ document.querySelectorAll('[data-quality]').forEach((btn) => {
     renderSettingsModal();
   });
 });
-ui.phBagBtn?.addEventListener('click', () => {
+bindInstantTap(ui.phBagBtn, () => {
   if (game.gameMode === 'endless') return;
   if (modalStack.includes('bag')) popModal();
   else openBagDrawer();
 });
-ui.phLockBtn?.addEventListener('click', () => game.toggleAutoLockQuick());
-ui.landLockBtn?.addEventListener('click', () => game.toggleAutoLockQuick());
-ui.phMapBtn?.addEventListener('click', () => game.toggleOverview());
-ui.phPauseBtn?.addEventListener('click', () => game.pause());
-ui.phRotateChip?.addEventListener('click', () => {
+bindInstantTap(ui.phLockBtn, () => game.toggleAutoLockQuick());
+bindInstantTap(ui.landLockBtn, () => game.toggleAutoLockQuick());
+bindInstantTap(ui.phMapBtn, () => game.toggleOverview());
+bindInstantTap(ui.phPauseBtn, () => game.pause());
+bindInstantTap(ui.phRotateChip, () => {
   $('#rotate-hint')?.classList.remove('dismissed');
 });
 $('#reset-keybinds-btn')?.addEventListener('click', () => {
@@ -2184,14 +2265,10 @@ $('#reset-keybinds-btn')?.addEventListener('click', () => {
   syncKeybindLabels();
   renderSettingsModal('已全部恢复为默认键位！', false);
 });
-ui.btnAutoLock?.addEventListener('click', () => game.toggleAutoLockQuick());
-ui.btnCycleLock?.addEventListener('click', () => game.cycleLockTarget());
+bindInstantTap(ui.btnAutoLock, () => game.toggleAutoLockQuick());
+bindInstantTap(ui.btnCycleLock, () => game.cycleLockTarget());
 window.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') {
-    const wasTouch = game.isTouchDevice;
-    game.markTouchUsed();
-    if (!wasTouch) syncKeybindLabels();
-  }
+  if (e.pointerType === 'touch') noteTouchInteraction();
 }, { passive: true });
 $('#pause-home-button').addEventListener('click', () => {
   clearReceiptAnims();
@@ -2215,64 +2292,160 @@ $('#home-button').addEventListener('click', () => {
 $('#sound-toggle').addEventListener('click', () => setSound(!soundEnabled));
 setSound(soundEnabled);
 
-ui.ultButton.addEventListener('pointerdown', (e) => { e.preventDefault(); game.triggerUltimate(); });
-ui.dashButton.addEventListener('click', () => game.dash());
-ui.btnSoda.addEventListener('pointerdown', (e) => { e.preventDefault(); game.useConsumable('soda'); });
-ui.btnMint.addEventListener('pointerdown', (e) => { e.preventDefault(); game.useConsumable('mint'); });
+// ===================== iOS/微信防长按复制与多指独立触控分发 =====================
+document.addEventListener('selectstart', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  e.preventDefault();
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+const gameShellEl = $('#game-shell');
+gameShellEl?.addEventListener('contextmenu', (e) => e.preventDefault());
+ui.hud?.addEventListener('touchstart', (e) => {
+  if (e.target.closest?.('.allow-select')) return;
+  e.preventDefault();
+  noteTouchInteraction();
+}, { passive: false });
+
+window.addEventListener('blur', clearInputs);
+window.addEventListener('pagehide', clearInputs);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearInputs();
+});
+
+const findTouchById = (touchList, id) => {
+  if (id === null || !touchList) return null;
+  for (let i = 0; i < touchList.length; i++) {
+    if (touchList[i].identifier === id) return touchList[i];
+  }
+  return null;
+};
+
+bindInstantTap(ui.ultButton, () => game.triggerUltimate());
+bindInstantTap(ui.dashButton, () => game.dash());
+bindInstantTap(ui.btnSoda, () => game.useConsumable('soda'));
+bindInstantTap(ui.btnMint, () => game.useConsumable('mint'));
 
 ui.weaponButtons.forEach((btn) => {
-  btn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    game.setWeapon(Number(btn.dataset.weapon));
-  });
+  bindInstantTap(btn, () => game.setWeapon(Number(btn.dataset.weapon)));
 });
 
 function bindHold(btn, onStart, onEnd) {
-  btn.addEventListener('pointerdown', (e) => {
+  if (!btn) return;
+  let activeTouchId = null;
+  let mouseDown = false;
+  const finishHold = () => {
+    activeTouchId = null;
+    mouseDown = false;
+    btn.classList.remove('touch-pressed');
+    onEnd();
+  };
+  activeTouchClearCallbacks.push(() => {
+    if (activeTouchId !== null || mouseDown) finishHold();
+  });
+
+  btn.addEventListener('touchstart', (e) => {
     e.preventDefault();
-    btn.setPointerCapture?.(e.pointerId);
+    e.stopPropagation();
+    noteTouchInteraction();
+    if (activeTouchId === null && e.changedTouches.length > 0) {
+      activeTouchId = e.changedTouches[0].identifier;
+      btn.classList.add('touch-pressed');
+      onStart();
+    }
+  }, { passive: false });
+
+  const handleTouchEnd = (e) => {
+    const t = findTouchById(e.changedTouches, activeTouchId);
+    if (!t) return;
+    e.preventDefault();
+    finishHold();
+  };
+  btn.addEventListener('touchend', handleTouchEnd, { passive: false });
+  btn.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+
+  btn.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !shouldRunMouseAction()) return;
+    e.preventDefault();
+    mouseDown = true;
+    btn.classList.add('touch-pressed');
     onStart();
   });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, onEnd);
+  window.addEventListener('mouseup', () => {
+    if (mouseDown) finishHold();
+  });
+  btn.addEventListener('mouseleave', () => {
+    if (mouseDown) finishHold();
+  });
 }
 bindHold($('#fire-button'), () => game.setFireHeld(true), () => game.setFireHeld(false));
 bindHold(ui.interact, () => game.setInteractHeld(true), () => game.setInteractHeld(false));
 
 // Mobile Gun Button: Short tap cycles unlocked weapon, Long press (>=280ms) triggers manual reload!
 if (ui.mobileGunBtn) {
-  let gunPointer = null;
+  let gunTouchId = null;
+  let gunMouseDown = false;
   let gunHoldTimer = 0;
   let gunLongFired = false;
   const clearGunPress = () => {
     window.clearTimeout(gunHoldTimer);
     gunHoldTimer = 0;
-    gunPointer = null;
+    gunTouchId = null;
+    gunMouseDown = false;
+    ui.mobileGunBtn.classList.remove('touch-pressed');
   };
-  ui.mobileGunBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    gunPointer = e.pointerId;
+  activeTouchClearCallbacks.push(clearGunPress);
+
+  const startGunHold = () => {
     gunLongFired = false;
-    ui.mobileGunBtn.setPointerCapture?.(e.pointerId);
+    ui.mobileGunBtn.classList.add('touch-pressed');
     window.clearTimeout(gunHoldTimer);
     gunHoldTimer = window.setTimeout(() => {
       gunLongFired = true;
       game.manualReload();
       navigator.vibrate?.(12);
     }, 280);
+  };
+
+  ui.mobileGunBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    noteTouchInteraction();
+    if (gunTouchId === null && e.changedTouches.length > 0) {
+      gunTouchId = e.changedTouches[0].identifier;
+      startGunHold();
+    }
+  }, { passive: false });
+
+  const endGunTouch = (e, triggerCycle) => {
+    const t = findTouchById(e.changedTouches, gunTouchId);
+    if (!t) return;
+    e.preventDefault();
+    const didLong = gunLongFired;
+    clearGunPress();
+    if (triggerCycle && !didLong) game.cycleWeapon();
+  };
+  window.addEventListener('touchend', (e) => endGunTouch(e, true), { passive: false });
+  window.addEventListener('touchcancel', (e) => endGunTouch(e, false), { passive: false });
+
+  ui.mobileGunBtn.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !shouldRunMouseAction()) return;
+    e.preventDefault();
+    gunMouseDown = true;
+    startGunHold();
   });
-  ui.mobileGunBtn.addEventListener('pointerup', (e) => {
-    if (gunPointer !== e.pointerId) return;
+  window.addEventListener('mouseup', () => {
+    if (!gunMouseDown) return;
     const didLong = gunLongFired;
     clearGunPress();
     if (!didLong) game.cycleWeapon();
   });
-  for (const ev of ['pointercancel', 'lostpointercapture']) {
-    ui.mobileGunBtn.addEventListener(ev, clearGunPress);
-  }
 }
 
 // Mobile Item Button: Naruto / ZZZ Style In-Place Fan Sub-Skills (Zero Walk Interruption!)
 if (ui.mobileItemBtn && ui.fanWheel) {
+  let fanMouseDown = false;
   const evalFanHover = (clientX, clientY) => {
     const anchorRect = ui.mobileItemBtn.getBoundingClientRect();
     const acx = anchorRect.left + anchorRect.width * 0.5;
@@ -2317,29 +2490,20 @@ if (ui.mobileItemBtn && ui.fanWheel) {
     }
   };
 
-  ui.mobileItemBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (game.state !== 'playing') return;
-    fanPointer = e.pointerId;
+  const openFanMenu = () => {
     fanSelectedAction = null;
     fanLastHoverIdx = -1;
-    ui.mobileItemBtn.setPointerCapture?.(e.pointerId);
     ui.rightControls?.classList.add('fan-open');
     ui.fanWheel.classList.add('open');
-    ui.mobileItemBtn.classList.add('fan-anchor-active');
+    ui.mobileItemBtn.classList.add('fan-anchor-active', 'touch-pressed');
     ui.fanCancelHint?.classList.add('active');
     sfx.uiClick();
-  });
+  };
 
-  ui.mobileItemBtn.addEventListener('pointermove', (e) => {
-    if (fanPointer !== e.pointerId) return;
-    evalFanHover(e.clientX, e.clientY);
-  });
-
-  ui.mobileItemBtn.addEventListener('pointerup', (e) => {
-    if (fanPointer !== e.pointerId) return;
-    evalFanHover(e.clientX, e.clientY);
+  const commitFanMenu = (clientX, clientY) => {
+    evalFanHover(clientX, clientY);
     const chosen = fanSelectedAction;
+    fanMouseDown = false;
     closeFanWheel();
     if (chosen === 'soda') game.useConsumable('soda');
     else if (chosen === 'mint') game.useConsumable('mint');
@@ -2349,14 +2513,57 @@ if (ui.mobileItemBtn && ui.fanWheel) {
       fanHintedTap = true;
       showToast('按住「道具」向左上扇形滑选即可服用或做动作！');
     }
-  });
+  };
 
-  for (const ev of ['pointercancel', 'lostpointercapture']) {
-    ui.mobileItemBtn.addEventListener(ev, () => closeFanWheel());
-  }
+  ui.mobileItemBtn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    noteTouchInteraction();
+    if (game.state !== 'playing') return;
+    if (fanPointer === null && e.changedTouches.length > 0) {
+      fanPointer = e.changedTouches[0].identifier;
+      openFanMenu();
+    }
+  }, { passive: false });
+
+  window.addEventListener('touchmove', (e) => {
+    const t = findTouchById(e.changedTouches, fanPointer);
+    if (!t) return;
+    e.preventDefault();
+    evalFanHover(t.clientX, t.clientY);
+  }, { passive: false });
+
+  window.addEventListener('touchend', (e) => {
+    const t = findTouchById(e.changedTouches, fanPointer);
+    if (!t) return;
+    e.preventDefault();
+    commitFanMenu(t.clientX, t.clientY);
+  }, { passive: false });
+
+  window.addEventListener('touchcancel', (e) => {
+    if (!findTouchById(e.changedTouches, fanPointer)) return;
+    closeFanWheel();
+  }, { passive: false });
+
+  ui.mobileItemBtn.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !shouldRunMouseAction() || game.state !== 'playing') return;
+    e.preventDefault();
+    fanMouseDown = true;
+    openFanMenu();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (fanMouseDown) evalFanHover(e.clientX, e.clientY);
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (fanMouseDown) commitFanMenu(e.clientX, e.clientY);
+  });
 }
 
 const worldEl = $('#world');
+worldEl.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  noteTouchInteraction();
+}, { passive: false });
 worldEl.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse' && game.state === 'playing') {
     const r = worldEl.getBoundingClientRect();
@@ -2364,7 +2571,7 @@ worldEl.addEventListener('pointermove', (e) => {
   }
 });
 worldEl.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'mouse' && e.button === 0 && game.state === 'playing') {
+  if (e.pointerType === 'mouse' && e.button === 0 && shouldRunMouseAction() && game.state === 'playing') {
     const r = worldEl.getBoundingClientRect();
     game.setAimScreen(e.clientX - r.left, e.clientY - r.top);
     game.setFireHeld(true);
@@ -2374,14 +2581,14 @@ window.addEventListener('pointerup', (e) => {
   if (e.pointerType === 'mouse' && e.button === 0) game.setFireHeld(false);
 });
 
-function moveJoystick(e) {
-  if (joyPointer !== e.pointerId) return;
+let joyMouseDown = false;
+function updateJoystickFromClient(clientX, clientY) {
   const rect = ui.joystick.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const rad = rect.width * 0.34;
-  let dx = e.clientX - cx;
-  let dy = e.clientY - cy;
+  let dx = clientX - cx;
+  let dy = clientY - cy;
   const len = Math.hypot(dx, dy);
   const clamped = Math.min(len, rad);
   if (len > rad) { dx = (dx / len) * rad; dy = (dy / len) * rad; }
@@ -2396,20 +2603,55 @@ function moveJoystick(e) {
     game.setMove(dx * inv, dy * inv);
   }
 }
-ui.joystick.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  joyPointer = e.pointerId;
-  ui.joystick.setPointerCapture(e.pointerId);
-  moveJoystick(e);
-});
-ui.joystick.addEventListener('pointermove', moveJoystick);
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  ui.joystick.addEventListener(ev, () => {
-    joyPointer = null;
-    ui.knob.style.transform = 'translate(0, 0)';
-    recomputeMovement();
-  });
+function resetJoystick() {
+  joyPointer = null;
+  joyMouseDown = false;
+  ui.knob.style.transform = 'translate(0, 0)';
+  recomputeMovement();
 }
+activeTouchClearCallbacks.push(() => {
+  if (joyPointer !== null || joyMouseDown) resetJoystick();
+});
+
+ui.joystick.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  noteTouchInteraction();
+  if (joyPointer === null && e.changedTouches.length > 0) {
+    const t = e.changedTouches[0];
+    joyPointer = t.identifier;
+    updateJoystickFromClient(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+window.addEventListener('touchmove', (e) => {
+  const t = findTouchById(e.changedTouches, joyPointer);
+  if (!t) return;
+  e.preventDefault();
+  updateJoystickFromClient(t.clientX, t.clientY);
+}, { passive: false });
+
+const handleJoyTouchEnd = (e) => {
+  const t = findTouchById(e.changedTouches, joyPointer);
+  if (!t) return;
+  e.preventDefault();
+  resetJoystick();
+};
+window.addEventListener('touchend', handleJoyTouchEnd, { passive: false });
+window.addEventListener('touchcancel', handleJoyTouchEnd, { passive: false });
+
+ui.joystick.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !shouldRunMouseAction()) return;
+  e.preventDefault();
+  joyMouseDown = true;
+  updateJoystickFromClient(e.clientX, e.clientY);
+});
+window.addEventListener('mousemove', (e) => {
+  if (joyMouseDown) updateJoystickFromClient(e.clientX, e.clientY);
+});
+window.addEventListener('mouseup', () => {
+  if (joyMouseDown) resetJoystick();
+});
 
 function resolveInputAction(code) {
   const custom = findActionByCode(activeKeybinds, code);

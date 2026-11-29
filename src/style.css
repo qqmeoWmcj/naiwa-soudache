@@ -20,7 +20,13 @@
   --safe-left: max(14px, env(safe-area-inset-left));
 }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 
 html, body, #game-shell {
   width: 100%;
@@ -54,10 +60,12 @@ button:focus-visible {
 }
 
 .game-shell {
-  position: relative;
-  width: 100vw;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  touch-action: none;
 }
 
 .world {
@@ -362,10 +370,37 @@ button:focus-visible {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
+  touch-action: none;
   transition: opacity 0.2s ease;
 }
 .hud.active { opacity: 1; visibility: visible; }
-.hud button, .hud .joystick, .hud .radar-card { pointer-events: auto; }
+.hud button, .hud .joystick, .hud .radar-card {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.hud button *, .hud .joystick *, .hud .radar-card * {
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.joystick::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+}
+.touch-pressed {
+  transform: scale(0.91) !important;
+  filter: brightness(0.95);
+}
+.modal-card, .start-copy, .keybind-groups {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
 
 .hud-card {
   background: rgba(251, 247, 236, 0.94);
@@ -3035,10 +3070,10 @@ button:focus-visible {
 }
 .fan-arc-bg {
   position: absolute;
-  right: -18px;
-  top: -124px;
-  width: 176px;
-  height: 176px;
+  right: 14px;
+  top: -150px;
+  width: 164px;
+  height: 178px;
   border-radius: 50%;
   border: 2px dashed rgba(35, 30, 22, 0.28);
   background: radial-gradient(circle at 82% 78%, rgba(255, 249, 232, 0.78) 0%, rgba(255, 249, 232, 0.08) 72%);
@@ -3050,17 +3085,17 @@ button:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 5px 9px;
   border-radius: 999px;
   border: 2.2px solid var(--ink);
   background: var(--paper);
   box-shadow: 0 3px 0 var(--ink);
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 900;
   transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.12s ease;
 }
-.fan-node span { font-size: 14px; line-height: 1; }
+.fan-node span { font-size: 13px; line-height: 1; }
 .fan-node em {
   font-style: normal;
   font-size: 10px;
@@ -3068,10 +3103,10 @@ button:focus-visible {
   border-radius: 6px;
   background: var(--paper-tint);
 }
-.fan-node[data-fan-idx="0"] { transform: translate(-6px, -118px); }
-.fan-node[data-fan-idx="1"] { transform: translate(-74px, -96px); }
-.fan-node[data-fan-idx="2"] { transform: translate(-112px, -46px); }
-.fan-node[data-fan-idx="3"] { transform: translate(-106px, 14px); }
+.fan-node[data-fan-idx="0"] { transform: translate(-6px, -142px); }
+.fan-node[data-fan-idx="1"] { transform: translate(-78px, -102px); }
+.fan-node[data-fan-idx="2"] { transform: translate(-112px, -58px); }
+.fan-node[data-fan-idx="3"] { transform: translate(-92px, -12px); }
 .fan-node.empty,
 .fan-node.cooling {
   opacity: 0.48;
@@ -3082,15 +3117,15 @@ button:focus-visible {
   border-color: var(--cinnabar);
   box-shadow: 0 0 0 3px rgba(214, 69, 56, 0.34), 0 4px 0 var(--ink);
 }
-.fan-node[data-fan-idx="0"].hot { transform: translate(-6px, -118px) scale(1.13); }
-.fan-node[data-fan-idx="1"].hot { transform: translate(-74px, -96px) scale(1.13); }
-.fan-node[data-fan-idx="2"].hot { transform: translate(-112px, -46px) scale(1.13); }
-.fan-node[data-fan-idx="3"].hot { transform: translate(-106px, 14px) scale(1.13); }
+.fan-node[data-fan-idx="0"].hot { transform: translate(-6px, -142px) scale(1.12); }
+.fan-node[data-fan-idx="1"].hot { transform: translate(-78px, -102px) scale(1.12); }
+.fan-node[data-fan-idx="2"].hot { transform: translate(-112px, -58px) scale(1.12); }
+.fan-node[data-fan-idx="3"].hot { transform: translate(-92px, -12px) scale(1.12); }
 
 .fan-cancel-hint {
   position: absolute;
-  right: 2px;
-  top: 44px;
+  right: 8px;
+  top: 34px;
   padding: 3px 9px;
   border-radius: 999px;
   border: 1.5px solid var(--ink);
@@ -3303,5 +3338,214 @@ button:focus-visible {
   top: calc(var(--safe-top) + 78px);
 }
 .game-shell.is-portrait .toast {
-  top: calc(var(--safe-top) + 84px);
+  top: calc(var(--safe-top) + 86px);
+  padding: 5px 11px;
+  font-size: 11px;
+}
+
+/* ===================== 手机横屏矮视口（含微信 844x300~390）不遮挡地图专项适配 ===================== */
+.game-shell.is-touch.is-short-landscape .hud-top-left {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  max-width: 44vw;
+  top: max(6px, env(safe-area-inset-top));
+}
+.game-shell.is-touch.is-short-landscape .health-card {
+  padding: 3px 7px 3px 4px;
+  gap: 6px;
+  border-radius: 10px;
+}
+.game-shell.is-touch.is-short-landscape .portrait {
+  width: 28px;
+  height: 28px;
+}
+.game-shell.is-touch.is-short-landscape .health-info {
+  min-width: 78px;
+}
+.game-shell.is-touch.is-short-landscape .health-label {
+  font-size: 10.5px;
+}
+.game-shell.is-touch.is-short-landscape .health-label span,
+.game-shell.is-touch.is-short-landscape .buff-tags,
+.game-shell.is-touch.is-short-landscape .mode-badge {
+  display: none !important;
+}
+.game-shell.is-touch.is-short-landscape .health-value {
+  font-size: 12px;
+  margin: 0 0 2px;
+}
+.game-shell.is-touch.is-short-landscape .meter {
+  height: 6px;
+}
+.game-shell.is-touch.is-short-landscape .zone-pill {
+  padding: 3px 8px;
+  font-size: 10px;
+  max-width: none;
+  width: max-content;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.game-shell.is-touch.is-short-landscape .zone-pill span {
+  white-space: nowrap;
+}
+.game-shell.is-touch.is-short-landscape .zone-pill b {
+  padding: 1px 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.game-shell.is-touch.is-short-landscape .center-top-stack {
+  top: max(6px, env(safe-area-inset-top));
+}
+.game-shell.is-touch.is-short-landscape .timer-card {
+  min-width: 132px;
+  padding: 3px 8px;
+  border-radius: 10px;
+}
+.game-shell.is-touch.is-short-landscape .timer-top strong {
+  font-size: 15px;
+}
+.game-shell.is-touch.is-short-landscape .alert-row {
+  margin-top: 2px;
+  font-size: 9.5px;
+  gap: 4px;
+}
+.game-shell.is-touch.is-short-landscape .alert-meter {
+  height: 5px;
+}
+.game-shell.is-touch.is-short-landscape .hud-top-right {
+  top: max(6px, env(safe-area-inset-top));
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+.game-shell.is-touch.is-short-landscape .top-utility-btns {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+.game-shell.is-touch.is-short-landscape .bag-card {
+  padding: 3px 8px;
+  gap: 6px;
+  border-radius: 10px;
+}
+.game-shell.is-touch.is-short-landscape .bag-right-col,
+.game-shell.is-touch.is-short-landscape .bag-head {
+  display: none;
+}
+.game-shell.is-touch.is-short-landscape .bag-card strong {
+  font-size: 12.5px;
+}
+.game-shell.is-touch.is-short-landscape .bag-card small {
+  font-size: 9.5px;
+}
+.game-shell.is-touch.is-short-landscape .util-btn {
+  padding: 4px 7px;
+  font-size: 10.5px;
+  border-radius: 9px;
+}
+.game-shell.is-touch.is-short-landscape .util-btn i {
+  width: 14px;
+  height: 14px;
+}
+.game-shell.is-touch.is-short-landscape .hud-bottom-left {
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+.game-shell.is-touch.is-short-landscape .joystick {
+  width: 80px;
+  height: 80px;
+}
+.game-shell.is-touch.is-short-landscape .joystick-knob {
+  width: 34px;
+  height: 34px;
+}
+.game-shell.is-touch.is-short-landscape .right-controls {
+  bottom: max(8px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+  gap: 5px;
+}
+.game-shell.is-touch.is-short-landscape .mobile-wheel-cluster {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.game-shell.is-touch.is-short-landscape .mobile-pill-btn {
+  padding: 4px 8px 4px 6px;
+  border-radius: 11px;
+}
+.game-shell.is-touch.is-short-landscape .mobile-pill-btn i {
+  width: 18px;
+  height: 18px;
+}
+.game-shell.is-touch.is-short-landscape .mobile-pill-btn strong {
+  font-size: 10.5px;
+}
+.game-shell.is-touch.is-short-landscape .mobile-pill-btn small {
+  font-size: 8.5px;
+}
+.game-shell.is-touch.is-short-landscape .action-cluster {
+  gap: 7px;
+}
+.game-shell.is-touch.is-short-landscape .ult-action {
+  width: 42px;
+  height: 42px;
+}
+.game-shell.is-touch.is-short-landscape .ult-action i {
+  width: 17px;
+  height: 17px;
+}
+.game-shell.is-touch.is-short-landscape .dash-action {
+  width: 48px;
+  height: 48px;
+}
+.game-shell.is-touch.is-short-landscape .fire-action {
+  width: 62px;
+  height: 62px;
+}
+.game-shell.is-touch.is-short-landscape .fire-action span {
+  font-size: 14px;
+}
+.game-shell.is-touch.is-short-landscape .fire-action small {
+  font-size: 9px;
+}
+.game-shell.is-touch.is-short-landscape .interact-action {
+  right: 174px;
+  bottom: 12px;
+  padding: 6px 10px;
+}
+.game-shell.is-touch.is-short-landscape .fan-wheel {
+  right: 78px;
+  top: 4px;
+}
+.game-shell.is-touch.is-short-landscape .fan-arc-bg {
+  right: 0px;
+  top: -116px;
+  width: 162px;
+  height: 146px;
+}
+.game-shell.is-touch.is-short-landscape .fan-node {
+  padding: 3px 7px;
+  font-size: 10px;
+  gap: 3px;
+}
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="0"] { transform: translate(-6px, -110px); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="1"] { transform: translate(-80px, -80px); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="2"] { transform: translate(-116px, -46px); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="3"] { transform: translate(-94px, -12px); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="0"].hot { transform: translate(-6px, -110px) scale(1.1); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="1"].hot { transform: translate(-80px, -80px) scale(1.1); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="2"].hot { transform: translate(-116px, -46px) scale(1.1); }
+.game-shell.is-touch.is-short-landscape .fan-node[data-fan-idx="3"].hot { transform: translate(-94px, -12px) scale(1.1); }
+.game-shell.is-touch.is-short-landscape .fan-cancel-hint {
+  right: -68px;
+  top: 26px;
+}
+.game-shell.is-touch.is-short-landscape .search-reveal-host {
+  top: max(50px, calc(env(safe-area-inset-top) + 44px));
+}
+.game-shell.is-touch.is-short-landscape .toast {
+  top: max(50px, calc(env(safe-area-inset-top) + 44px));
+  padding: 4px 10px;
+  font-size: 11px;
+  max-width: min(460px, 76vw);
 }

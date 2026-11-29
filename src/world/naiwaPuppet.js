@@ -1060,7 +1060,7 @@ export function drawChest(ctx, cam, ch, elapsed, isTarget, progress) {
  * 2) Traffic Signal Control Poles
  * 3) Floating Giant Rubber Duck + Pool Buoy Switch + Glitch Boba Vending Machine
  */
-export function drawMicroStageProps(ctx, cam, ms, elapsed) {
+export function drawMicroStageProps(ctx, cam, ms, elapsed, isTouch = false) {
   const u = cam.zoom;
 
   // --- Micro-Stage 1: Arcade Shutter Keypad ---
@@ -1102,8 +1102,9 @@ export function drawMicroStageProps(ctx, cam, ms, elapsed) {
           ctx.strokeStyle = INK;
           ctx.lineWidth = 2.6;
           // Draw cleanly below the shutter entrance so it never overlaps the 404秘库 wall signboard above
-          ctx.strokeText(`卷帘暗库 (拍${sh.hitsLeft}下/E破解)`, 0, u * 0.95);
-          ctx.fillText(`卷帘暗库 (拍${sh.hitsLeft}下/E破解)`, 0, u * 0.95);
+          const shTxt = isTouch ? `卷帘暗库 (拍${sh.hitsLeft}下/长按开)` : `卷帘暗库 (拍${sh.hitsLeft}下/E破解)`;
+          ctx.strokeText(shTxt, 0, u * 0.95);
+          ctx.fillText(shTxt, 0, u * 0.95);
         }
       }
       ctx.restore();
@@ -1141,7 +1142,7 @@ export function drawMicroStageProps(ctx, cam, ms, elapsed) {
     }
 
     if (!cam.overviewMode) {
-      const txt = sig === 'turbo' ? '狂飙撞怪!' : sig === 'stop' ? '红灯停流' : 'E 控红绿灯';
+      const txt = sig === 'turbo' ? '狂飙撞怪!' : sig === 'stop' ? '红灯停流' : isTouch ? '点按控红绿灯' : 'E 控红绿灯';
       ctx.font = `800 ${Math.max(9, Math.round(u * 0.65))}px "PingFang SC", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillStyle = sig === 'turbo' ? '#2EE6A6' : sig === 'stop' ? '#FF7D7D' : '#FBF7EC';
@@ -1216,7 +1217,9 @@ export function drawMicroStageProps(ctx, cam, ms, elapsed) {
         ctx.fillStyle = '#FBF7EC';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.5;
-        const bText = duck.docked ? 'E 领鸭背紫箱!' : duck.summoned ? '小黄鸭游来中…' : 'E 召鸭浮标';
+        const bText = isTouch
+          ? (duck.docked ? '点按领紫箱!' : duck.summoned ? '小黄鸭游来中…' : '点按召鸭浮标')
+          : (duck.docked ? 'E 领鸭背紫箱!' : duck.summoned ? '小黄鸭游来中…' : 'E 召鸭浮标');
         ctx.strokeText(bText, 0, -u * 1.45);
         ctx.fillText(bText, 0, -u * 1.45);
       }
@@ -1831,5 +1834,245 @@ export function drawAutoLockOverlay(ctx, cam, e, elapsed) {
   ctx.lineWidth = 2.8;
   ctx.strokeText('锁定', 0, u * 1.18 * scale);
   ctx.fillText('锁定', 0, u * 1.18 * scale);
+  ctx.restore();
+}
+
+/**
+ * Draw 7 categories of interactable street props (Hydrant, Rummage Bin, Tea Stall,
+ * Square-Dance Speaker, Bounce Pad, Bench, Power Box) in warm hand-inked Lingnan cartoon style.
+ */
+export function drawStreetProp(ctx, cam, prop, state, elapsed) {
+  const g = cam.worldToScreen(prop.x, 0, prop.z);
+  const u = cam.zoom;
+  if (g.sx < -90 || g.sx > cam.viewW + 90 || g.sy < -90 || g.sy > cam.viewH + 90) return;
+
+  const ready = (state?.usesLeft === undefined || state.usesLeft > 0) && (state?.cd || 0) <= 0;
+  const active = (state?.activeTimer || 0) > 0;
+  const pop = (state?.popTimer || 0) > 0 ? Math.sin((state.popTimer / 0.45) * Math.PI) : 0;
+
+  ctx.save();
+  ctx.translate(g.sx, g.sy);
+
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(35, 30, 22, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, u * 0.08, u * 0.85, u * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (prop.kind === 'hydrant') {
+    ctx.fillStyle = active ? '#56B8FF' : ready ? '#D64538' : '#7E7A74';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.34, -u * 1.35, u * 0.68, u * 1.35, u * 0.2);
+    ctx.fill();
+    ctx.stroke();
+    // Side nozzles + domed cap
+    ctx.fillStyle = ready ? '#E5A218' : '#96928B';
+    ctx.fillRect(-u * 0.52, -u * 0.95, u * 1.04, u * 0.26);
+    ctx.strokeRect(-u * 0.52, -u * 0.95, u * 1.04, u * 0.26);
+    ctx.beginPath();
+    ctx.arc(0, -u * 1.42, u * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (active) {
+      ctx.strokeStyle = 'rgba(130, 228, 255, 0.88)';
+      ctx.lineWidth = Math.max(2, u * 0.22);
+      for (let i = 0; i < 4; i++) {
+        const ang = elapsed * 6 + i * Math.PI * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -u * 1.4);
+        ctx.quadraticCurveTo(Math.cos(ang) * u * 1.6, -u * 2.8, Math.cos(ang) * u * 2.8, -u * 0.3);
+        ctx.stroke();
+      }
+    }
+  } else if (prop.kind === 'rummage_bin') {
+    const bounceY = ready ? Math.abs(Math.sin(elapsed * 3.2)) * u * 0.08 : 0;
+    ctx.fillStyle = ready ? '#C99658' : '#857766';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.62, -u * 1.15 - bounceY, u * 1.24, u * 1.15, u * 0.14);
+    ctx.fill();
+    ctx.stroke();
+    // Flap & tape stripe
+    ctx.fillStyle = ready ? '#FFD166' : '#5F574D';
+    ctx.fillRect(-u * 0.2, -u * 1.15 - bounceY, u * 0.4, u * 0.55);
+    if (ready) {
+      ctx.fillStyle = '#FFF5CC';
+      ctx.beginPath();
+      ctx.arc(u * 0.36, -u * 1.32 - bounceY, u * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (prop.kind === 'tea_stall') {
+    // Low timber stand + cylindrical emerald herbal tea barrel
+    ctx.fillStyle = '#9C6B3D';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(-u * 0.68, -u * 0.72, u * 1.36, u * 0.72);
+    ctx.strokeRect(-u * 0.68, -u * 0.72, u * 1.36, u * 0.72);
+    ctx.fillStyle = ready ? '#1F9D6D' : '#6A7670';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.44, -u * 1.68, u * 0.88, u * 1.0, u * 0.16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FBF7EC';
+    ctx.beginPath();
+    ctx.ellipse(0, -u * 1.68, u * 0.44, u * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (prop.kind === 'speaker') {
+    ctx.fillStyle = active ? '#283A52' : '#353F52';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.56, -u * 1.65, u * 1.12, u * 1.65, u * 0.18);
+    ctx.fill();
+    ctx.stroke();
+    const wooferPulse = active ? 1 + Math.sin(elapsed * 18) * 0.16 : 1;
+    ctx.fillStyle = active ? '#FFD166' : '#8E99AD';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.72, u * 0.36 * wooferPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -u * 1.3, u * 0.2 * wooferPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (active) {
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = 2;
+      const waveR = u * (1.1 + ((elapsed * 2.2) % 1) * 1.8);
+      ctx.beginPath();
+      ctx.arc(0, -u * 1.0, waveR, -Math.PI * 0.75, -Math.PI * 0.25);
+      ctx.stroke();
+      ctx.font = `900 ${Math.max(11, Math.round(u * 0.9))}px sans-serif`;
+      ctx.fillStyle = '#FFD166';
+      ctx.textAlign = 'center';
+      ctx.fillText('♪', u * 0.7, -u * 2.0 - Math.sin(elapsed * 8) * u * 0.25);
+    }
+  } else if (prop.kind === 'bounce_pad') {
+    const syScale = 1 + pop * 0.35;
+    ctx.fillStyle = '#2A3346';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -u * 0.1, u * 1.12, u * 0.58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ready ? '#FFB608' : '#8A8478';
+    ctx.beginPath();
+    ctx.ellipse(0, -u * (0.28 * syScale), u * 0.9, u * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#D64538';
+    ctx.beginPath();
+    ctx.ellipse(0, -u * (0.28 * syScale), u * 0.46, u * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.kind === 'bench') {
+    ctx.fillStyle = ready ? '#B57B45' : '#827362';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-u * 1.05, -u * 0.95, u * 2.1, u * 0.45, u * 0.12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ready ? '#C98C52' : '#8D7D6C';
+    ctx.beginPath();
+    ctx.roundRect(-u * 1.05, -u * 0.55, u * 2.1, u * 0.36, u * 0.1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#333A46';
+    ctx.fillRect(-u * 0.85, -u * 0.22, u * 0.2, u * 0.25);
+    ctx.fillRect(u * 0.65, -u * 0.22, u * 0.2, u * 0.25);
+  } else if (prop.kind === 'power_box') {
+    ctx.fillStyle = active ? '#70D8FF' : ready ? '#6F7D8C' : '#50565E';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.58, -u * 1.65, u * 1.16, u * 1.65, u * 0.14);
+    ctx.fill();
+    ctx.stroke();
+    // High-voltage yellow diamond lightning decal
+    ctx.fillStyle = ready || active ? '#FFD166' : '#8C887E';
+    ctx.beginPath();
+    ctx.moveTo(0, -u * 1.32);
+    ctx.lineTo(u * 0.26, -u * 0.96);
+    ctx.lineTo(0, -u * 0.6);
+    ctx.lineTo(-u * 0.26, -u * 0.96);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw crisp warm gold highlight ring & clean floating prompt dot under the current
+ * interactive world object (street prop, tree, umbrella, vehicle, or shopfront).
+ */
+export function drawInteractTargetHighlight(ctx, cam, target, elapsed) {
+  if (!target || cam.overviewMode) return;
+  let wx = null;
+  let wz = null;
+  let rad = 1.6;
+  let badge = '';
+
+  if (target.kind === 'street_prop' && target.prop) {
+    wx = target.prop.x;
+    wz = target.prop.z;
+    rad = 1.45;
+    badge = target.prop.name;
+  } else if (target.kind === 'tree' && target.tree) {
+    wx = target.tree.x;
+    wz = target.tree.z;
+    rad = 1.8;
+    badge = target.looted ? '摇落花瓣' : '摇树掉宝';
+  } else if (target.kind === 'umbrella' && target.umbrella) {
+    wx = target.umbrella.x;
+    wz = target.umbrella.z;
+    rad = 1.5;
+    badge = target.collapsed ? '撑开阳伞' : '收伞弹出';
+  } else if (target.kind === 'shopfront' && target.building) {
+    wx = (target.building.x0 + target.building.x1) * 0.5;
+    wz = target.building.z1 + 0.9;
+    rad = 1.85;
+    badge = target.building.sign || target.building.name;
+  } else if (target.kind === 'vehicle' && target.vehicle) {
+    wx = target.vehicle.x;
+    wz = target.vehicle.z;
+    rad = 2.0;
+    badge = target.vehicle.kind === 'taxi' ? '出租车鸣笛' : '街头车辆';
+  }
+  if (wx === null || wz === null) return;
+
+  const p = cam.worldToScreen(wx, 0, wz);
+  const u = cam.zoom;
+  if (p.sx < -90 || p.sx > cam.viewW + 90 || p.sy < -90 || p.sy > cam.viewH + 90) return;
+
+  const pulse = 1 + Math.sin(elapsed * 7) * 0.08;
+  ctx.save();
+  ctx.strokeStyle = '#FFD166';
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.16)';
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([6, 4]);
+  ctx.lineDashOffset = -elapsed * 18;
+  ctx.beginPath();
+  ctx.ellipse(p.sx, p.sy + u * 0.05, rad * u * pulse, rad * 0.54 * u * pulse, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (badge) {
+    ctx.font = `800 ${Math.max(10, Math.round(u * 0.64))}px "PingFang SC", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFF5CC';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    const ty = p.sy - u * 2.15;
+    ctx.strokeText(badge, p.sx, ty);
+    ctx.fillText(badge, p.sx, ty);
+  }
   ctx.restore();
 }

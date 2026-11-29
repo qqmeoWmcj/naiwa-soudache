@@ -25,11 +25,13 @@ let contextLost = false;
 let contextLostAt = 0;
 let webglUnavailable = false;
 let preloadStarted = false;
+let lastRenderedMode = '';
+let lastGameRenderMs = 0;
 
 const loader = new GLTFLoader();
 const modelStore = new Map(); // charId -> { status, retries, gltf, entry, promise, waiters }
 const activeInstances = {
-  game: { charId: null, currentClip: '', currentFace: '', currentSkin: '', currentYaw: 0, initialized: false },
+  game: { charId: null, currentClip: '', currentFace: '', currentSkin: '', currentYaw: 0, initialized: false, accumDt: 0 },
   roster: { charId: null, currentClip: '', currentFace: '', currentSkin: '', lastTickMs: 0 },
 };
 
@@ -41,6 +43,8 @@ export function setHeroRenderProfile(mode = 'high') {
   if (next === renderProfile && renderer) return;
   renderProfile = next;
   renderRes = next === 'mobile' ? 240 : 320;
+  lastRenderedMode = '';
+  lastGameRenderMs = 0;
   if (renderer) {
     try {
       renderer.dispose();
@@ -607,19 +611,7 @@ export function renderInGameHero3D(dtInput, state) {
     faceMode = 'Normal';
   }
 
-  // 2. Apply visibility for faces + 3D skin props & play smooth skeletal animation
-  if (st.currentFace !== faceMode || st.currentSkin !== (state.skinId || '')) {
-    applyFaceAndSkinVisibility(entry, faceMode, state.skinId || '');
-    st.currentFace = faceMode;
-    st.currentSkin = state.skinId || '';
-  }
-  playClipSmooth(entry, st, targetClip, fadeSec, timeScale);
-  entry.mixer.update(dt);
-
-  // 2.5 Snap 3D arms & weaponMount to paw grip (true 3D occlusion + slap swing + recoil!)
-  applyWeaponHoldAndPose(entry, charId, state);
-
-  // 3. 360° Smooth World Yaw Orientation matching isoMath.js projection
+  // 2. Compute smooth target yaw first so mobile idle reuse checks angular steadiness too
   const facing = Number.isFinite(state.facing) ? state.facing : -Math.PI * 0.5;
   const dx = Math.cos(facing);
   const dz = Math.sin(facing);
@@ -634,12 +626,48 @@ export function renderInGameHero3D(dtInput, state) {
     targetYaw = 0.92; // Matches Glimpse bone twist so head snaps directly at camera!
   }
 
+  const nowMs = performance.now();
+  const isMobileIdleSteady = renderProfile === 'mobile'
+    && lastRenderedMode === 'game'
+    && st.initialized
+    && st.charId === charId
+    && st.currentClip === targetClip
+    && st.currentFace === faceMode
+    && st.currentSkin === (state.skinId || '')
+    && targetClip === 'Idle'
+    && (state.attackAnim || 0) <= 0.01
+    && (state.reloadTimer || 0) <= 0
+    && (state.dashTimer || 0) <= 0
+    && (state.hitFlash || 0) <= 0.01
+    && Math.abs(shortestAngleDiff(st.currentYaw, targetYaw)) < 0.04
+    && (nowMs - lastGameRenderMs) < 34;
+
+  if (isMobileIdleSteady) {
+    st.accumDt = Math.min(0.08, (st.accumDt || 0) + dt);
+    return renderer.domElement;
+  }
+
+  const stepDt = Math.min(0.08, dt + (st.accumDt || 0));
+  st.accumDt = 0;
+
+  // 2.5 Apply visibility for faces + 3D skin props & play smooth skeletal animation
+  if (st.currentFace !== faceMode || st.currentSkin !== (state.skinId || '')) {
+    applyFaceAndSkinVisibility(entry, faceMode, state.skinId || '');
+    st.currentFace = faceMode;
+    st.currentSkin = state.skinId || '';
+  }
+  playClipSmooth(entry, st, targetClip, fadeSec, timeScale);
+  entry.mixer.update(stepDt);
+
+  // 2.8 Snap 3D arms & weaponMount to paw grip (true 3D occlusion + slap swing + recoil!)
+  applyWeaponHoldAndPose(entry, charId, state);
+
   if (!st.initialized) {
     st.currentYaw = targetYaw;
     st.initialized = true;
   } else {
     const diff = shortestAngleDiff(st.currentYaw, targetYaw);
-    const alpha = 1 - Math.exp(-15 * dt);
+    const alpha = 1 - Math.exp(-15 * stepDt);
     st.currentYaw += diff * alpha;
   }
 
@@ -647,6 +675,8 @@ export function renderInGameHero3D(dtInput, state) {
   attachOnlyRoot(entry.root);
   setCameraMode('game');
   renderer.render(scene, camera);
+  lastRenderedMode = 'game';
+  lastGameRenderMs = nowMs;
   exposeDebugProbe();
   return renderer.domElement;
 }
@@ -709,6 +739,7 @@ export function renderRosterHero3D(targetCanvas, dtInput, opts) {
   attachOnlyRoot(entry.root);
   setCameraMode('roster', opts?.orbitYaw || 0, opts?.orbitPitch || 0);
   renderer.render(scene, camera);
+  lastRenderedMode = 'roster';
 
   const ctx2d = targetCanvas.getContext('2d');
   if (ctx2d) {

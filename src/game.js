@@ -14,6 +14,7 @@ import {
   TRAFFIC_LANES,
   TREES,
   UMBRELLAS,
+  STREET_PROPS,
   ENEMY_SPAWNS,
   SPAWN_POINTS,
   WORLD_HALF,
@@ -35,6 +36,8 @@ import {
   drawVehicle,
   drawChest,
   drawMicroStageProps,
+  drawStreetProp,
+  drawInteractTargetHighlight,
   drawExtractionZone,
   drawGroundDrop,
   drawTacticalOverviewPins,
@@ -210,6 +213,11 @@ export class AnomalyGame extends EventTarget {
     this.extractSparkTick = 0;
     this.latestLootUid = null;
     this.microStages = this._makeMicroStages();
+    this.streetPropStates = new Map();
+    this.treeStates = [];
+    this.umbrellaStates = [];
+    this.visitedShops = new Set();
+    this._lastDrawCount = 0;
 
     this.activeTarget = null;
     this.lootProgress = 0;
@@ -247,8 +255,14 @@ export class AnomalyGame extends EventTarget {
     this.camera.zoom = Math.max(this.camera.isPortrait ? 8.2 : 8.2, this.camera.baseCombatZoom * 0.72);
     this._menuDirty = true;
 
-    this._onResize = () => this.resize();
+    this._onResize = () => {
+      if (this._resizeTid) window.clearTimeout(this._resizeTid);
+      this.resize();
+      this._resizeTid = window.setTimeout(() => this.resize(), 120);
+    };
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('orientationchange', this._onResize);
+    window.visualViewport?.addEventListener('resize', this._onResize);
 
     this._lastTs = performance.now();
     this._lastRenderTs = 0;
@@ -312,6 +326,7 @@ export class AnomalyGame extends EventTarget {
       ultOriginZ: 0,
       ultTargetX: 0,
       ultTargetZ: 0,
+      bounceTimer: 0,
       weapon: null,
     };
   }
@@ -360,6 +375,40 @@ export class AnomalyGame extends EventTarget {
     }
   }
 
+  _computePtDepth(px, pz) {
+    let d = worldToIso(px, 0, pz).depth;
+    for (let i = 0; i < this.arch.buildingStamps.length; i++) {
+      const st = this.arch.buildingStamps[i];
+      const b = st.b;
+      const roofSpanX = b.h * 0.72 + 2.5;
+      const roofSpanZ = b.h * 1.65 + 4.0;
+      if (px >= b.x0 - 0.4 && px <= b.x1 + roofSpanX && pz >= b.z0 - roofSpanZ && pz < b.z1 - 0.1) {
+        d = Math.min(d, st.baseDepth - 0.25);
+      } else if (
+        (pz >= b.z1 - 0.1 && pz <= b.z1 + 6 && px >= b.x0 - 2 && px <= b.x1 + 2)
+        || (px <= b.x0 + 0.1 && px >= b.x0 - 6 && pz >= b.z0 - 2 && pz <= b.z1 + 2)
+      ) {
+        d = Math.max(d, st.baseDepth + 0.25);
+      }
+    }
+    return d;
+  }
+
+  _bakeStaticDepths() {
+    for (let i = 0; i < TREES.length; i++) {
+      TREES[i]._depth = this._computePtDepth(TREES[i].x, TREES[i].z);
+    }
+    for (let i = 0; i < UMBRELLAS.length; i++) {
+      UMBRELLAS[i]._depth = this._computePtDepth(UMBRELLAS[i].x, UMBRELLAS[i].z);
+    }
+    for (let i = 0; i < STREET_PROPS.length; i++) {
+      STREET_PROPS[i]._depth = this._computePtDepth(STREET_PROPS[i].x, STREET_PROPS[i].z);
+    }
+    for (let i = 0; i < this.chests.length; i++) {
+      this.chests[i]._depth = this._computePtDepth(this.chests[i].x, this.chests[i].z);
+    }
+  }
+
   _resetWorldProps() {
     setMapRuntimeState({ shutterOpened: false });
     this.currentInteriorId = null;
@@ -368,6 +417,15 @@ export class AnomalyGame extends EventTarget {
     for (const pr of INDOOR_PROPS) {
       this.indoorPropStates.set(pr.id, { usesLeft: pr.maxUses || 1 });
     }
+    this.streetPropStates.clear();
+    for (const sp of STREET_PROPS) {
+      const usesLeft = (sp.kind === 'rummage_bin' || sp.kind === 'tea_stall') ? 1 : sp.kind === 'bench' ? 2 : Infinity;
+      this.streetPropStates.set(sp.id, { usesLeft, cd: 0, activeTimer: 0, popTimer: 0 });
+    }
+    this.treeStates = TREES.map(() => ({ looted: false, shakeTimer: 0 }));
+    this.umbrellaStates = UMBRELLAS.map(() => ({ collapsed: this.modeId === 'rain', looted: false, popTimer: 0 }));
+    this.visitedShops.clear();
+    this.player.bounceTimer = 0;
     this._initWeatherState();
     this.chests = this.gameMode === 'endless'
       ? []
@@ -375,6 +433,7 @@ export class AnomalyGame extends EventTarget {
         .filter((c) => !c.modeOnly || c.modeOnly === this.modeId)
         .map((c) => ({ ...c, opened: false, alarmTriggered: false, item: rollLootItem(c.tier, this.modeId) }));
     this.microStages = this._makeMicroStages();
+    this._bakeStaticDepths();
     this.drops = [];
     this.projectiles = [];
     this.particles = [];
@@ -398,6 +457,7 @@ export class AnomalyGame extends EventTarget {
     const prof = this.isMobileCoolMode() ? 'mobile' : 'high';
     setHeroRenderProfile(prof);
     this.arch.setRenderProfile(prof, rebakeNow);
+    this._bakeStaticDepths();
     this._menuDirty = true;
     this.resize();
   }
@@ -414,9 +474,17 @@ export class AnomalyGame extends EventTarget {
   resize() {
     this._freezeRendered = false;
     this._menuDirty = true;
+    const vv = window.visualViewport;
     const rect = this.containerEl.getBoundingClientRect();
-    const w = Math.max(320, Math.round(rect.width || window.innerWidth));
-    const h = Math.max(240, Math.round(rect.height || window.innerHeight));
+    const rawW = vv?.width || rect.width || window.innerWidth;
+    const rawH = vv?.height || rect.height || window.innerHeight;
+    const w = Math.max(320, Math.round(rawW));
+    const h = Math.max(240, Math.round(rawH));
+    if (this.shellEl) {
+      this.shellEl.style.width = `${w}px`;
+      this.shellEl.style.height = `${h}px`;
+      this.shellEl.style.top = `${Math.max(0, Math.round(vv?.offsetTop || 0))}px`;
+    }
     const dprCap = this.isMobileCoolMode() ? 1.35 : 2;
     const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(w * dpr);
@@ -424,8 +492,13 @@ export class AnomalyGame extends EventTarget {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.camera.resize(w, h);
     if (this.shellEl) {
+      const isShortLand = !this.camera.isPortrait && h <= 440;
+      const changedShort = this._prevShortLand !== isShortLand;
+      this._prevShortLand = isShortLand;
       this.shellEl.classList.toggle('is-portrait', Boolean(this.camera.isPortrait));
       this.shellEl.classList.toggle('is-touch', Boolean(this.isTouchDevice));
+      this.shellEl.classList.toggle('is-short-landscape', isShortLand);
+      if (changedShort && this.state === 'playing') this.emitHud();
     }
   }
 
@@ -2071,6 +2144,39 @@ export class AnomalyGame extends EventTarget {
 
     this._updateWeather(dt);
 
+    // Tick street interactive props, trees, umbrellas & active bounce parabola
+    for (const st of this.streetPropStates.values()) {
+      if (st.cd > 0) st.cd = Math.max(0, st.cd - dt);
+      if (st.activeTimer > 0) st.activeTimer = Math.max(0, st.activeTimer - dt);
+      if (st.popTimer > 0) st.popTimer = Math.max(0, st.popTimer - dt);
+    }
+    for (let i = 0; i < this.treeStates.length; i++) {
+      if (this.treeStates[i].shakeTimer > 0) this.treeStates[i].shakeTimer = Math.max(0, this.treeStates[i].shakeTimer - dt);
+    }
+    for (let i = 0; i < this.umbrellaStates.length; i++) {
+      if (this.umbrellaStates[i].popTimer > 0) this.umbrellaStates[i].popTimer = Math.max(0, this.umbrellaStates[i].popTimer - dt);
+    }
+    if (!p.ultAirborne) {
+      if (p.bounceTimer > 0) {
+        p.bounceTimer = Math.max(0, p.bounceTimer - dt);
+        const tB = 1 - p.bounceTimer / 0.62;
+        p.y = p.bounceTimer > 0 ? Math.sin(Math.min(1, tB) * Math.PI) * 4.4 : 0;
+      } else if (p.y > 0) {
+        p.y = 0;
+      }
+      if (this.state === 'playing' && p.bounceTimer <= 0) {
+        for (let i = 0; i < STREET_PROPS.length; i++) {
+          const sp = STREET_PROPS[i];
+          if (sp.kind !== 'bounce_pad') continue;
+          const st = this.streetPropStates.get(sp.id);
+          if (st && st.cd <= 0 && Math.hypot(sp.x - p.x, sp.z - p.z) <= 1.65) {
+            this._triggerStreetProp(sp, st, false);
+            break;
+          }
+        }
+      }
+    }
+
     // Interior entry / exit detection (5 enterable interiors)
     const insideB = getInteriorBuildingAt(p.x, p.z);
     const nextIntId = insideB ? insideB.id : null;
@@ -2360,6 +2466,7 @@ export class AnomalyGame extends EventTarget {
         if (st && st.usesLeft > 0) this._triggerIndoorProp(pr);
       }
     }
+    this._hitWorldPropsInRadius(p.x + dirX * 1.4, p.z + dirZ * 1.4, range, true);
 
     const reflectBonus = 1 + (this.endlessPerks.parry_god || 0) * 0.45;
     for (const proj of this.projectiles) {
@@ -2943,6 +3050,7 @@ export class AnomalyGame extends EventTarget {
       e.blinkCd = Math.max(0, e.blinkCd - dt);
       e.howlCd = Math.max(0, e.howlCd - dt);
       e.enragedTimer = Math.max(0, e.enragedTimer - dt);
+      e.decoyTimer = Math.max(0, (e.decoyTimer || 0) - dt);
       e.shieldBrokenTimer = Math.max(0, e.shieldBrokenTimer - dt);
       e.healShieldTimer = Math.max(0, e.healShieldTimer - dt);
       e.attackPoseTimer = Math.max(0, (e.attackPoseTimer || 0) - dt);
@@ -3184,10 +3292,26 @@ export class AnomalyGame extends EventTarget {
         continue;
       }
 
-      // 8) Active pursuit & attack cooldowns
+      // 8) Active pursuit & attack cooldowns (square-dance speaker lures non-boss mobs!)
       const slowMult = e.slowTimer > 0 ? 0.52 : 1.0;
       const rageMult = e.enragedTimer > 0 ? 1.35 : 1.0;
-      if (e.aggro && p.stealthTimer <= 0) {
+      if (e.decoyTimer > 0 && !e.elite && !e.stolenItem) {
+        const ldx = e.decoyX - e.x;
+        const ldz = e.decoyZ - e.z;
+        const ld = Math.hypot(ldx, ldz);
+        if (ld > 2.2) {
+          e.facing = Math.atan2(ldz, ldx);
+          const moved = resolveCircleBuildings(
+            e.x + (ldx / (ld || 1)) * e.speed * 0.9 * slowMult * dt,
+            e.z + (ldz / (ld || 1)) * e.speed * 0.9 * slowMult * dt,
+            e.radius,
+          );
+          e.x = moved.x;
+          e.z = moved.z;
+        } else {
+          e.facing += dt * 4.2;
+        }
+      } else if (e.aggro && p.stealthTimer <= 0) {
         // Trigger 403 Shield Bull-Charge periodically
         if (e.kind === 'shield' && e.shieldBrokenTimer <= 0) {
           e.chargeCd -= dt;
@@ -3492,9 +3616,10 @@ export class AnomalyGame extends EventTarget {
     const p = this.player;
     for (const v of this.vehicles) {
       v.hitCd = Math.max(0, v.hitCd - dt);
+      v.honkBoost = Math.max(0, (v.honkBoost || 0) - dt);
       v.braking = sig === 'stop';
-      v.turbo = sig === 'turbo';
-      const mult = sig === 'stop' ? 0 : sig === 'turbo' ? 1.85 : 1.0;
+      v.turbo = sig === 'turbo' || v.honkBoost > 0;
+      const mult = sig === 'stop' ? 0 : sig === 'turbo' ? 1.85 : v.honkBoost > 0 ? 1.45 : 1.0;
       v.x += v.dir * v.baseSpeed * mult * dt;
       if (v.x > 118) v.x = -144;
       if (v.x < -144) v.x = 118;
@@ -3577,6 +3702,10 @@ export class AnomalyGame extends EventTarget {
       }
 
       if (b.team === 'player') {
+        if (this._hitWorldPropsInRadius(b.x, b.z, b.radius + 0.65, true, true) && b.kind === 'bubble') {
+          this._spawnParticles(b.x, b.z, 5, '#FFF5CC');
+          continue;
+        }
         let consumed = false;
         for (const e of [...this.enemies]) {
           if (b.hitIds?.has(e.id)) continue;
@@ -3746,6 +3875,7 @@ export class AnomalyGame extends EventTarget {
     this._spawnImpactStar(b.x, b.z, 2.3, '#FFD166', null);
     this._spawnConfetti(b.x, b.z, 18, ['#D64538', '#FFD166', '#FFB608', '#FBF7EC']);
     this._spawnParticles(b.x, b.z, 16, '#FFD166');
+    this._hitWorldPropsInRadius(b.x, b.z, wp.aoeRadius, true, false);
     for (const e of [...this.enemies]) {
       const dist = Math.hypot(e.x - b.x, e.z - b.z);
       if (dist <= wp.aoeRadius + e.radius) {
@@ -3926,7 +4056,7 @@ export class AnomalyGame extends EventTarget {
     let best = null;
     let bestDist = Infinity;
 
-    // Traffic signal poles & enterable indoor props work in BOTH Extraction & Endless modes!
+    // Tier 1A: Traffic signal poles & enterable indoor props work in BOTH modes
     for (const pole of this.microStages.trafficPoles) {
       const d = Math.hypot(pole.x - p.x, pole.z - p.z);
       if (d <= pole.radius + 0.5 && d < bestDist) { bestDist = d; best = { kind: 'traffic_pole', pole }; }
@@ -3938,33 +4068,392 @@ export class AnomalyGame extends EventTarget {
       if (d <= pr.radius && d < bestDist) { bestDist = d; best = { kind: 'indoor_prop', prop: pr, usesLeft: st.usesLeft }; }
     }
 
-    if (this.gameMode === 'endless') return best;
+    // Tier 1B: Extraction core interactables (never stolen by ambient props!)
+    if (this.gameMode === 'extraction') {
+      for (const ex of EXTRACTION_POINTS) {
+        const d = Math.hypot(ex.x - p.x, ex.z - p.z);
+        if (d <= ex.radius + 0.8 && d < bestDist) { bestDist = d; best = { kind: 'extract', ex }; }
+      }
+      for (const ch of this.chests) {
+        if (ch.opened) continue;
+        const d = Math.hypot(ch.x - p.x, ch.z - p.z);
+        if (d <= 3.1 && d < bestDist) { bestDist = d; best = { kind: 'chest', chest: ch }; }
+      }
+      const sh = this.microStages.shutter;
+      if (!sh.opened) {
+        const d = Math.hypot(sh.x - p.x, sh.z - p.z);
+        if (d <= sh.radius + 0.5 && d < bestDist) { bestDist = d; best = { kind: 'shutter', shutter: sh }; }
+      }
+      const duck = this.microStages.duck;
+      if (!duck.claimed) {
+        const d = Math.hypot(duck.switchX - p.x, duck.switchZ - p.z);
+        if (d <= duck.radius + 0.6 && d < bestDist) { bestDist = d; best = { kind: 'duck_buoy', duck }; }
+      }
+      const vm = this.microStages.vending;
+      if (vm.usesLeft > 0) {
+        const d = Math.hypot(vm.x - p.x, vm.z - p.z);
+        if (d <= vm.radius + 0.4 && d < bestDist) { bestDist = d; best = { kind: 'vending', vending: vm }; }
+      }
+    }
+    if (best) return best;
 
-    for (const ex of EXTRACTION_POINTS) {
-      const d = Math.hypot(ex.x - p.x, ex.z - p.z);
-      if (d <= ex.radius + 0.8 && d < bestDist) { bestDist = d; best = { kind: 'extract', ex }; }
+    // Tier 2: 35 interactive street props across all 6 districts
+    for (let i = 0; i < STREET_PROPS.length; i++) {
+      const sp = STREET_PROPS[i];
+      const st = this.streetPropStates.get(sp.id);
+      if (!st || st.usesLeft <= 0 || st.cd > 0) continue;
+      const d = Math.hypot(sp.x - p.x, sp.z - p.z);
+      if (d <= sp.radius + 0.5 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'street_prop', prop: sp, state: st };
+      }
     }
-    for (const ch of this.chests) {
-      if (ch.opened) continue;
-      const d = Math.hypot(ch.x - p.x, ch.z - p.z);
-      if (d <= 3.1 && d < bestDist) { bestDist = d; best = { kind: 'chest', chest: ch }; }
+    if (best) return best;
+
+    // Tier 3: Trees, café umbrellas, nearby cars/taxis & non-enterable shopfront doors
+    for (let i = 0; i < TREES.length; i++) {
+      const tr = TREES[i];
+      const st = this.treeStates[i];
+      const d = Math.hypot(tr.x - p.x, tr.z - p.z);
+      if (d <= 3.0) {
+        const score = d - (st && !st.looted ? 0.6 : 0);
+        if (score < bestDist) {
+          bestDist = score;
+          best = { kind: 'tree', idx: i, tree: tr, looted: Boolean(st?.looted) };
+        }
+      }
     }
-    const sh = this.microStages.shutter;
-    if (!sh.opened) {
-      const d = Math.hypot(sh.x - p.x, sh.z - p.z);
-      if (d <= sh.radius + 0.5 && d < bestDist) { bestDist = d; best = { kind: 'shutter', shutter: sh }; }
+    for (let i = 0; i < UMBRELLAS.length; i++) {
+      const um = UMBRELLAS[i];
+      const st = this.umbrellaStates[i];
+      const d = Math.hypot(um.x - p.x, um.z - p.z);
+      if (d <= 2.6 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'umbrella', idx: i, umbrella: um, collapsed: Boolean(st?.collapsed) };
+      }
     }
-    const duck = this.microStages.duck;
-    if (!duck.claimed) {
-      const d = Math.hypot(duck.switchX - p.x, duck.switchZ - p.z);
-      if (d <= duck.radius + 0.6 && d < bestDist) { bestDist = d; best = { kind: 'duck_buoy', duck }; }
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      const d = Math.hypot(v.x - p.x, v.z - p.z);
+      if (d <= 3.3 && v.hitCd <= 0 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'vehicle', vehicle: v };
+      }
     }
-    const vm = this.microStages.vending;
-    if (vm.usesLeft > 0) {
-      const d = Math.hypot(vm.x - p.x, vm.z - p.z);
-      if (d <= vm.radius + 0.4 && d < bestDist) { bestDist = d; best = { kind: 'vending', vending: vm }; }
+    for (let i = 0; i < BUILDINGS.length; i++) {
+      const b = BUILDINGS[i];
+      if (!b.sign || b.enterable || this.visitedShops.has(b.id)) continue;
+      const doorX = (b.x0 + b.x1) * 0.5;
+      const doorZ = b.z1 + 1.2;
+      const d = Math.hypot(doorX - p.x, doorZ - p.z);
+      if (d <= 3.3 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'shopfront', building: b };
+      }
     }
     return best;
+  }
+
+  _giveBonusCash(amt, wx, wz, callout = '') {
+    if (this.gameMode === 'endless') {
+      this.endlessGold += amt;
+      this.endlessTotalScore += amt;
+    } else {
+      this.profile.cash += amt;
+      this._commitProfile();
+    }
+    this.juice.spawnFloater({ x: wx, y: 2.3, z: wz }, this.camera, {
+      callout: callout || `摸出 ¥${amt}!`, text: `+¥${amt}`, color: '#FFD166', tier: 'medium',
+    });
+  }
+
+  _hitWorldPropsInRadius(wx, wz, rad, fromAttack = true, solidOnly = false) {
+    let hitSolid = false;
+    for (let i = 0; i < STREET_PROPS.length; i++) {
+      const sp = STREET_PROPS[i];
+      if (!['hydrant', 'power_box', 'speaker', 'rummage_bin', 'tea_stall', 'bounce_pad'].includes(sp.kind)) continue;
+      const st = this.streetPropStates.get(sp.id);
+      if (!st || st.usesLeft <= 0 || st.cd > 0) continue;
+      if (Math.hypot(sp.x - wx, sp.z - wz) <= rad + 0.95) {
+        this._triggerStreetProp(sp, st, fromAttack);
+        hitSolid = true;
+        if (solidOnly) break;
+      }
+    }
+    if (!solidOnly) {
+      for (let i = 0; i < TREES.length; i++) {
+        const st = this.treeStates[i];
+        if (!st || st.shakeTimer > 0) continue;
+        if (Math.hypot(TREES[i].x - wx, TREES[i].z - wz) <= rad + 1.15) {
+          this._triggerTree(i, true);
+        }
+      }
+      for (let i = 0; i < UMBRELLAS.length; i++) {
+        const st = this.umbrellaStates[i];
+        if (!st || st.popTimer > 0) continue;
+        if (Math.hypot(UMBRELLAS[i].x - wx, UMBRELLAS[i].z - wz) <= rad + 0.95) {
+          this._triggerUmbrella(i, true);
+        }
+      }
+    }
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.hitCd > 0) continue;
+      if (Math.abs(v.x - wx) <= rad + 1.8 && Math.abs(v.z - wz) <= rad + 1.1) {
+        this._triggerVehicleInteract(v, true);
+        hitSolid = true;
+      }
+    }
+    return hitSolid;
+  }
+
+  _triggerStreetProp(sp, st, fromAttack = false) {
+    if (!sp || !st || st.usesLeft <= 0 || st.cd > 0) return;
+    const p = this.player;
+
+    if (sp.kind === 'hydrant') {
+      st.cd = 22;
+      st.activeTimer = 3.2;
+      sfx.poolSplash();
+      this._spawnRing(sp.x, sp.z, 6.5, '#56B8FF', 0.42);
+      this._spawnParticles(sp.x, sp.z, 18, '#8BF3FF');
+      if (Math.hypot(p.x - sp.x, p.z - sp.z) <= 6.5) {
+        if (p.burnTimer > 0) {
+          p.burnTimer = 0;
+          p.burnTickCd = 0;
+        }
+        p.wetTimer = 4.0;
+      }
+      for (const e of [...this.enemies]) {
+        const dx = e.x - sp.x;
+        const dz = e.z - sp.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= 6.5 + e.radius) {
+          e.wetTimer = 5.0;
+          this._damageEnemy(e, 18, {
+            kx: (dx / (d || 1)) * 4.5, kz: (dz / (d || 1)) * 4.5,
+            stun: 1.1, tier: 'medium', callout: '水栓爆喷!', color: '#56B8FF', pierceShield: false,
+          });
+        }
+      }
+      this.toast('消防水栓爆喷高压水柱！范围湿身+感电翻倍！');
+    } else if (sp.kind === 'rummage_bin') {
+      st.usesLeft = 0;
+      sfx.lootReveal('rare');
+      this._spawnParticles(sp.x, sp.z, 12, '#FFD166');
+      const roll = Math.random();
+      if (roll < 0.32) {
+        const cid = Math.random() < 0.55 ? 'soda' : 'mint';
+        this.consumables[cid] = (this.consumables[cid] || 0) + 1;
+        this.juice.spawnFloater({ x: sp.x, y: 2.3, z: sp.z }, this.camera, {
+          callout: '翻出补给!', text: `+1 ${CONSUMABLES[cid].name}`, color: '#2EE6A6', tier: 'medium',
+        });
+        this.toast(`翻开【${sp.name}】，捡到 1 份【${CONSUMABLES[cid].name}】！`);
+      } else {
+        const cash = 180 + Math.floor(Math.random() * 170);
+        this._giveBonusCash(cash, sp.x, sp.z, '翻出摸鱼私房钱!');
+        this.toast(`从【${sp.name}】里掏出前同事藏的私房钱 +¥${cash}！`);
+      }
+    } else if (sp.kind === 'tea_stall') {
+      st.usesLeft = 0;
+      if (fromAttack) {
+        sfx.soupSplash(false);
+        this._spawnRing(sp.x, sp.z, 3.6, '#1F9D6D', 0.36);
+        this._spawnParticles(sp.x, sp.z, 12, '#87E8B5');
+        this.slowZones.push({ x: sp.x, z: sp.z, r: 3.6, timer: 4.0 });
+        this.toast('一巴掌打翻免费凉茶桶！洒出一地冰凉茶黏住追兵！');
+      } else {
+        sfx.soda();
+        const heal = 18;
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.burnTimer = 0;
+        p.slowedTimer = 0;
+        this.alert = Math.max(0, this.alert - 0.10);
+        this._spawnParticles(p.x, p.z, 10, '#2EE6A6');
+        this.juice.spawnFloater({ x: p.x, y: 2.3, z: p.z }, this.camera, {
+          callout: '咕咚一口凉茶!', text: `+${heal} HP · -10%警戒`, color: '#2EE6A6', tier: 'medium',
+        });
+        this.toast(`饮用【${sp.name}】，回血 +${heal} 并降火退警戒！`);
+      }
+    } else if (sp.kind === 'speaker') {
+      st.cd = 20;
+      st.activeTimer = 7.0;
+      sfx.uiClick();
+      this._spawnRing(sp.x, sp.z, 18.0, '#FFD166', 0.52);
+      let lured = 0;
+      for (const e of this.enemies) {
+        if (e.elite || e.stolenItem) continue;
+        if (Math.hypot(e.x - sp.x, e.z - sp.z) <= 18.5) {
+          e.aggro = true;
+          e.decoyX = sp.x;
+          e.decoyZ = sp.z;
+          e.decoyTimer = 5.0;
+          lured++;
+        }
+      }
+      this.juice.spawnFloater({ x: sp.x, y: 2.4, z: sp.z }, this.camera, {
+        callout: '广场舞神曲启动!', text: lured > 0 ? `吸引 ${lured} 怪!` : '全街晃脑中!', color: '#FFD166', tier: 'medium',
+      });
+      this.toast(`【${sp.name}】外放最强BGM！周边异常体全被吸引过去扭秧歌！`);
+    } else if (sp.kind === 'bounce_pad') {
+      st.cd = 3.5;
+      st.popTimer = 0.45;
+      sfx.slurpPop();
+      this._spawnRing(sp.x, sp.z, 4.2, '#FFB608', 0.35);
+      p.bounceTimer = 0.62;
+      p.y = Math.max(p.y || 0, 0.35);
+      p.speedBoostTimer = Math.max(p.speedBoostTimer, 1.8);
+      p.invuln = Math.max(p.invuln, 0.65);
+      for (const e of [...this.enemies]) {
+        const dx = e.x - sp.x;
+        const dz = e.z - sp.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= 4.2 + e.radius) {
+          this._damageEnemy(e, 14, {
+            kx: (dx / (d || 1)) * 4.8, kz: (dz / (d || 1)) * 4.8,
+            stun: 0.9, tier: 'small', callout: '气垫弹飞!', color: '#FFB608',
+          });
+        }
+      }
+      this.juice.spawnFloater({ x: p.x, y: 2.6, z: p.z }, this.camera, {
+        callout: '弹簧飞蛙!', text: '凌空免伤+提速!', color: '#FFB608', tier: 'medium',
+      });
+    } else if (sp.kind === 'bench') {
+      st.usesLeft -= 1;
+      sfx.uiClick();
+      p.hp = Math.min(p.maxHp, p.hp + 10);
+      p.speedBoostTimer = Math.max(p.speedBoostTimer, 1.2);
+      this.juice.addFrenzy(12);
+      this._spawnParticles(sp.x, sp.z, 8, '#FFD166');
+      this.juice.spawnFloater({ x: p.x, y: 2.3, z: p.z }, this.camera, {
+        callout: '长椅摸鱼小憩!', text: '+10 HP · +12%狂热', color: '#2EE6A6', tier: 'medium',
+      });
+      this.toast(`在【${sp.name}】坐着发了 1 秒呆，回 10 血 + 12% 狂热！`);
+    } else if (sp.kind === 'power_box') {
+      st.cd = 24;
+      st.activeTimer = 1.4;
+      sfx.shieldBreak();
+      this._spawnRing(sp.x, sp.z, 7.0, '#00E5FF', 0.44);
+      this._spawnParticles(sp.x, sp.z, 18, '#FFD166');
+      for (const e of [...this.enemies]) {
+        const d = Math.hypot(e.x - sp.x, e.z - sp.z);
+        if (d <= 7.0 + e.radius) {
+          const isWet = (e.wetTimer || 0) > 0 || Boolean(getWaterPoolAt(e.x, e.z)) || this._isInRainPuddle(e.x, e.z);
+          this._damageEnemy(e, isWet ? 88 : 36, {
+            stun: isWet ? 2.8 : 1.8, tier: 'heavy',
+            callout: isWet ? '电箱感电×2!' : '高压麻痹!', color: '#00E5FF',
+            breaksShield: true, pierceShield: isWet,
+          });
+        }
+      }
+      this.toast('街头配电箱过载放电！湿身目标直接双倍感电僵直！');
+    }
+    this.emitHud();
+  }
+
+  _triggerTree(idx, fromAttack = false) {
+    const tr = TREES[idx];
+    const st = this.treeStates[idx];
+    if (!tr || !st) return;
+    st.shakeTimer = 0.48;
+    const col = tr.kind === 'kapok' ? '#EA8B71' : tr.kind === 'bauhinia' ? '#F0B2C5' : '#87C16B';
+    this._spawnParticles(tr.x, tr.z, 10, col);
+    if (!st.looted) {
+      st.looted = true;
+      sfx.lootReveal('common');
+      this.juice.addFrenzy(8);
+      const wp = this.weapons[this.weaponIndex];
+      if (wp && wp.magSize > 0 && wp.ammo < wp.magSize) {
+        const addAmmo = Math.max(2, Math.ceil(wp.magSize * 0.25));
+        wp.ammo = Math.min(wp.magSize, wp.ammo + addAmmo);
+      }
+      if (Math.random() < 0.22) {
+        this._spawnConsumableDrop(tr.x + 1.0, tr.z + 1.0, 'soda');
+        this.toast('摇大树掉下 1 瓶路人藏的冰阔落！');
+      } else {
+        this._giveBonusCash(100, tr.x, tr.z, '树冠震出私房钱!');
+      }
+      this.emitHud();
+    } else if (!fromAttack) {
+      this.juice.spawnFloater({ x: tr.x, y: 2.5, z: tr.z }, this.camera, {
+        text: '沙沙落花~', color: col, tier: 'small',
+      });
+    }
+  }
+
+  _triggerUmbrella(idx, fromAttack = false) {
+    const um = UMBRELLAS[idx];
+    const st = this.umbrellaStates[idx];
+    if (!um || !st) return;
+    st.collapsed = !st.collapsed;
+    st.popTimer = 0.45;
+    sfx.slurpPop();
+    this._spawnRing(um.x, um.z, 3.0, '#FBF7EC', 0.28);
+    for (const e of [...this.enemies]) {
+      const dx = e.x - um.x;
+      const dz = e.z - um.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= 3.0 + e.radius) {
+        this._damageEnemy(e, 8, {
+          kx: (dx / (d || 1)) * 2.8, kz: (dz / (d || 1)) * 2.8,
+          stun: 0.4, tier: 'small', callout: '雨伞弹开!', color: '#FBF7EC',
+        });
+      }
+    }
+    if (!st.looted) {
+      st.looted = true;
+      this._giveBonusCash(80, um.x, um.z, '伞座底摸出 ¥80!');
+    } else if (!fromAttack) {
+      this.toast(st.collapsed ? '收起阳伞' : '弹开阳伞');
+    }
+    this.emitHud();
+  }
+
+  _triggerShopfront(b) {
+    if (!b || this.visitedShops.has(b.id)) return;
+    this.visitedShops.add(b.id);
+    sfx.uiClick();
+    const doorX = (b.x0 + b.x1) * 0.5;
+    const doorZ = b.z1 + 1.0;
+    const roll = Math.random();
+    if (roll < 0.34) {
+      const heal = 10;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+      this.juice.spawnFloater({ x: doorX, y: 2.4, z: doorZ }, this.camera, {
+        callout: '门店免费试吃!', text: `+${heal} HP`, color: '#2EE6A6', tier: 'medium',
+      });
+      this.toast(`敲开【${b.sign || b.name}】老板窗，白嫖一口试吃 +10 血！`);
+    } else if (roll < 0.68) {
+      this.juice.addFrenzy(10);
+      this.juice.spawnFloater({ x: doorX, y: 2.4, z: doorZ }, this.camera, {
+        callout: '店员呐喊助威!', text: '+10% 狂热', color: '#FFB608', tier: 'medium',
+      });
+      this.toast(`路过【${b.sign || b.name}】，店员喊了一声加油 +10% 狂热！`);
+    } else {
+      this._giveBonusCash(150, doorX, doorZ, '薅到店庆红包!');
+      this.toast(`在【${b.sign || b.name}】门口薅到店庆代金券 +¥150！`);
+    }
+    this.emitHud();
+  }
+
+  _triggerVehicleInteract(v, fromAttack = false) {
+    if (!v || v.hitCd > 0) return;
+    v.hitCd = 0.85;
+    sfx.carHornDidi(fromAttack);
+    if (fromAttack) {
+      v.honkBoost = 1.6;
+      this._spawnParticles(v.x, v.z, 6, '#FFD166');
+      this.juice.spawnFloater({ x: v.x, y: 2.0, z: v.z }, this.camera, {
+        text: v.kind === 'taxi' ? '打招呼嘀嘀!' : '别拍引擎盖!', color: '#FFD166', tier: 'small',
+      });
+    } else {
+      this.juice.addFrenzy(5);
+      this.juice.spawnFloater({ x: this.player.x, y: 2.2, z: this.player.z }, this.camera, {
+        callout: '礼貌让行!', text: '+5% 狂热', color: '#2EE6A6', tier: 'small',
+      });
+      this.toast('礼貌冲路过司机挥手致意，获得 +5% 狂热好心情！');
+      this.emitHud();
+    }
   }
 
   _tryInstantInteract() {
@@ -3989,6 +4478,16 @@ export class AnomalyGame extends EventTarget {
       }
     } else if (target.kind === 'indoor_prop') {
       this._triggerIndoorProp(target.prop);
+    } else if (target.kind === 'street_prop') {
+      this._triggerStreetProp(target.prop, target.state, false);
+    } else if (target.kind === 'tree') {
+      this._triggerTree(target.idx, false);
+    } else if (target.kind === 'umbrella') {
+      this._triggerUmbrella(target.idx, false);
+    } else if (target.kind === 'shopfront') {
+      this._triggerShopfront(target.building);
+    } else if (target.kind === 'vehicle') {
+      this._triggerVehicleInteract(target.vehicle, false);
     }
   }
 
@@ -4292,7 +4791,10 @@ export class AnomalyGame extends EventTarget {
 
   // ===================== 特效粒子 =====================
   _spawnParticles(x, z, count, color) {
-    for (let i = 0; i < count; i++) {
+    const isMobile = this.isMobileCoolMode();
+    const maxCap = isMobile ? 65 : 180;
+    const n = isMobile ? Math.max(1, Math.ceil(count * 0.65)) : count;
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 2.5 + Math.random() * 6.5;
       this.particles.push({
@@ -4300,6 +4802,9 @@ export class AnomalyGame extends EventTarget {
         vx: Math.cos(a) * spd, vy: 3.5 + Math.random() * 4.5, vz: Math.sin(a) * spd,
         r: 0.16 + Math.random() * 0.18, color, life: 0.35 + Math.random() * 0.3, maxLife: 0.65,
       });
+    }
+    if (this.particles.length > maxCap) {
+      this.particles.splice(0, this.particles.length - maxCap);
     }
   }
 
@@ -4312,7 +4817,10 @@ export class AnomalyGame extends EventTarget {
   }
 
   _spawnConfetti(x, z, count = 16, palette = ['#FFD166', '#D64538', '#1F9D6D', '#2487B5', '#FBF7EC']) {
-    for (let i = 0; i < count; i++) {
+    const isMobile = this.isMobileCoolMode();
+    const maxCap = isMobile ? 40 : 120;
+    const n = isMobile ? Math.max(2, Math.ceil(count * 0.6)) : count;
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 2.5 + Math.random() * 6.5;
       this.confetti.push({
@@ -4322,6 +4830,9 @@ export class AnomalyGame extends EventTarget {
         rot: Math.random() * Math.PI * 2, spin: Math.random() * Math.PI, vRot: (Math.random() - 0.5) * 11,
         color: palette[i % palette.length], life: 0.75 + Math.random() * 0.45, maxLife: 1.2,
       });
+    }
+    if (this.confetti.length > maxCap) {
+      this.confetti.splice(0, this.confetti.length - maxCap);
     }
   }
 
@@ -4450,25 +4961,24 @@ export class AnomalyGame extends EventTarget {
     }
 
     const drawList = [];
-    const computePtDepth = (px, pz) => {
-      let d = worldToIso(px, 0, pz).depth;
-      for (const st of this.arch.buildingStamps) {
-        const b = st.b;
-        const roofSpanX = b.h * 0.72 + 2.5;
-        const roofSpanZ = b.h * 1.65 + 4.0;
-        if (px >= b.x0 - 0.4 && px <= b.x1 + roofSpanX && pz >= b.z0 - roofSpanZ && pz < b.z1 - 0.1) {
-          d = Math.min(d, st.baseDepth - 0.25);
-        } else if (
-          (pz >= b.z1 - 0.1 && pz <= b.z1 + 6 && px >= b.x0 - 2 && px <= b.x1 + 2)
-          || (px <= b.x0 + 0.1 && px >= b.x0 - 6 && pz >= b.z0 - 2 && pz <= b.z1 + 2)
-        ) {
-          d = Math.max(d, st.baseDepth + 0.25);
-        }
-      }
-      return d;
+    const overview = Boolean(cam.overviewMode);
+    const padX = this.isMobileCoolMode() ? 75 : 135;
+    const padY = this.isMobileCoolMode() ? 85 : 145;
+    const onScreen = (wx, wz, extraX = 0, extraY = 0) => {
+      if (overview) return true;
+      const p = cam.worldToScreen(wx, 0, wz);
+      return p.sx >= -padX - extraX && p.sx <= cam.viewW + padX + extraX && p.sy >= -padY - extraY && p.sy <= cam.viewH + padY + extraY;
     };
 
-    for (const st of this.arch.buildingStamps) {
+    for (let i = 0; i < this.arch.buildingStamps.length; i++) {
+      const st = this.arch.buildingStamps[i];
+      if (!overview) {
+        const sx0 = cam.halfW + (st.minIx - cam.ix) * cam.zoom;
+        const sx1 = cam.halfW + (st.maxIx - cam.ix) * cam.zoom;
+        const sy0 = cam.viewH * cam.anchorYRatio + (st.minIy - cam.iy) * cam.zoom;
+        const sy1 = cam.viewH * cam.anchorYRatio + (st.maxIy - cam.iy) * cam.zoom;
+        if (sx1 < -60 || sx0 > cam.viewW + 60 || sy1 < -60 || sy0 > cam.viewH + 60) continue;
+      }
       drawList.push({ depth: st.baseDepth, draw: () => this.arch.drawBuildingStamp(ctx, cam, st) });
       const b = st.b;
       if (isBuildingOpenEnterable(b) && (this.arch.buildingFade.get(b.id) ?? 1.0) < 0.72) {
@@ -4486,31 +4996,65 @@ export class AnomalyGame extends EventTarget {
         }
       }
     }
-    for (const tree of TREES) drawList.push({ depth: computePtDepth(tree.x, tree.z), draw: () => this.arch.drawTree(ctx, cam, tree, this.elapsed) });
-    for (const u of UMBRELLAS) drawList.push({ depth: computePtDepth(u.x, u.z), draw: () => this.arch.drawUmbrella(ctx, cam, u) });
-    for (const v of this.vehicles) drawList.push({ depth: computePtDepth(v.x, v.z), draw: () => drawVehicle(ctx, cam, v, this.modeId) });
-    for (const ch of this.chests) {
-      const isT = this.activeTarget?.kind === 'chest' && this.activeTarget.chest.id === ch.id;
-      drawList.push({ depth: computePtDepth(ch.x, ch.z), draw: () => drawChest(ctx, cam, ch, this.elapsed, isT, this.lootProgress) });
+    for (let i = 0; i < TREES.length; i++) {
+      const tree = TREES[i];
+      if (!onScreen(tree.x, tree.z)) continue;
+      const tState = this.treeStates[i];
+      drawList.push({ depth: tree._depth ?? this._computePtDepth(tree.x, tree.z), draw: () => this.arch.drawTree(ctx, cam, tree, this.elapsed, tState) });
     }
-    for (const d of this.drops) drawList.push({ depth: computePtDepth(d.x, d.z), draw: () => drawGroundDrop(ctx, cam, d, this.elapsed) });
+    for (let i = 0; i < UMBRELLAS.length; i++) {
+      const u = UMBRELLAS[i];
+      if (!onScreen(u.x, u.z)) continue;
+      const uState = this.umbrellaStates[i];
+      drawList.push({ depth: u._depth ?? this._computePtDepth(u.x, u.z), draw: () => this.arch.drawUmbrella(ctx, cam, u, uState) });
+    }
+    for (let i = 0; i < STREET_PROPS.length; i++) {
+      const sp = STREET_PROPS[i];
+      if (!onScreen(sp.x, sp.z)) continue;
+      const spState = this.streetPropStates.get(sp.id);
+      drawList.push({ depth: sp._depth ?? this._computePtDepth(sp.x, sp.z), draw: () => drawStreetProp(ctx, cam, sp, spState, this.elapsed) });
+    }
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (!onScreen(v.x, v.z)) continue;
+      drawList.push({ depth: this._computePtDepth(v.x, v.z), draw: () => drawVehicle(ctx, cam, v, this.modeId) });
+    }
+    for (let i = 0; i < this.chests.length; i++) {
+      const ch = this.chests[i];
+      if (!onScreen(ch.x, ch.z)) continue;
+      const isT = this.activeTarget?.kind === 'chest' && this.activeTarget.chest.id === ch.id;
+      drawList.push({ depth: ch._depth ?? this._computePtDepth(ch.x, ch.z), draw: () => drawChest(ctx, cam, ch, this.elapsed, isT, this.lootProgress) });
+    }
+    for (let i = 0; i < this.drops.length; i++) {
+      const d = this.drops[i];
+      if (!onScreen(d.x, d.z)) continue;
+      drawList.push({ depth: this._computePtDepth(d.x, d.z), draw: () => drawGroundDrop(ctx, cam, d, this.elapsed) });
+    }
 
     if (this.state !== 'menu') {
-      for (const e of this.enemies) drawList.push({ depth: computePtDepth(e.x, e.z), draw: () => drawEnemy(ctx, cam, e, this.elapsed) });
-      drawList.push({ depth: computePtDepth(this.player.x, this.player.z), draw: () => drawNaiwaPuppet(ctx, cam, this.player, this.elapsed, dt) });
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!onScreen(e.x, e.z)) continue;
+        drawList.push({ depth: this._computePtDepth(e.x, e.z), draw: () => drawEnemy(ctx, cam, e, this.elapsed) });
+      }
+      drawList.push({ depth: this._computePtDepth(this.player.x, this.player.z), draw: () => drawNaiwaPuppet(ctx, cam, this.player, this.elapsed, dt) });
     }
 
     if (this.modeId === 'nianli') {
       const a = MICRO_STAGES.plazaArch;
-      drawList.push({ depth: computePtDepth(a.x, a.z), draw: () => this.arch.drawNianliArchway(ctx, cam, this.elapsed) });
+      if (onScreen(a.x, a.z, 120, 120)) {
+        drawList.push({ depth: this._computePtDepth(a.x, a.z), draw: () => this.arch.drawNianliArchway(ctx, cam, this.elapsed) });
+      }
     }
 
     drawList.sort((a, b) => a.depth - b.depth);
-    for (const item of drawList) item.draw();
+    this._lastDrawCount = drawList.length;
+    for (let i = 0; i < drawList.length; i++) drawList[i].draw();
 
     if (this.gameMode === 'extraction') {
-      drawMicroStageProps(ctx, cam, this.microStages, this.elapsed);
+      drawMicroStageProps(ctx, cam, this.microStages, this.elapsed, this.isTouchDevice);
     }
+    drawInteractTargetHighlight(ctx, cam, this.activeTarget, this.elapsed);
 
     if (this.state !== 'menu') {
       drawEnemyTethersAndLasers(ctx, cam, this.enemies, this.elapsed);
@@ -4748,6 +5292,11 @@ export class AnomalyGame extends EventTarget {
       else if (t.kind === 'duck_buoy') targetInfo = { kind: 'duck_buoy', summoned: t.duck.summoned, docked: t.duck.docked };
       else if (t.kind === 'vending') targetInfo = { kind: 'vending', usesLeft: t.vending.usesLeft };
       else if (t.kind === 'indoor_prop') targetInfo = { kind: 'indoor_prop', propKind: t.prop.kind, name: t.prop.name, usesLeft: t.usesLeft };
+      else if (t.kind === 'street_prop') targetInfo = { kind: 'street_prop', propKind: t.prop.kind, name: t.prop.name, id: t.prop.id };
+      else if (t.kind === 'tree') targetInfo = { kind: 'tree', idx: t.idx, looted: t.looted };
+      else if (t.kind === 'umbrella') targetInfo = { kind: 'umbrella', idx: t.idx, collapsed: t.collapsed };
+      else if (t.kind === 'shopfront') targetInfo = { kind: 'shopfront', id: t.building.id, sign: t.building.sign || t.building.name };
+      else if (t.kind === 'vehicle') targetInfo = { kind: 'vehicle', vKind: t.vehicle.kind };
     }
 
     const insideB = this.currentInteriorId ? BUILDINGS.find((b) => b.id === this.currentInteriorId) : null;

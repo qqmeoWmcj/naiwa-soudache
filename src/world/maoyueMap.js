@@ -407,6 +407,54 @@ export const INDOOR_PROPS = BUILDINGS
   .filter((b) => b.enterable && b.interior?.props?.length)
   .flatMap((b) => b.interior.props.map((pr) => ({ ...pr, buildingId: b.id })));
 
+// 街头全域万能交互机关（34 处，含消防水栓/翻找快递箱/凉茶摊/广场舞喇叭/弹簧气垫/摸鱼长椅/街头电箱）
+export const STREET_PROPS = [
+  // Zone 1 吃土南街干饭巷 & 南外环
+  { id: 'sp_z1_hydrant_w', kind: 'hydrant', name: '消防水栓', x: -30, z: 50, radius: 2.3 },
+  { id: 'sp_z1_bounce_m', kind: 'bounce_pad', name: '弹性气垫', x: -2.5, z: 48, radius: 2.2 },
+  { id: 'sp_z1_bin_e', kind: 'rummage_bin', name: '摸鱼快递箱', x: 22.5, z: 48.5, radius: 2.3 },
+  { id: 'sp_z1_speaker_bvd', kind: 'speaker', name: '大喇叭音响', x: -18, z: 28.4, radius: 2.5 },
+  { id: 'sp_z1_tea_bvd', kind: 'tea_stall', name: '免费凉茶摊', x: 12, z: 28.4, radius: 2.4 },
+  { id: 'sp_z1_hydrant_e', kind: 'hydrant', name: '消防水栓', x: 44.5, z: 28.4, radius: 2.3 },
+  { id: 'sp_z1_power_e', kind: 'power_box', name: '高压配电箱', x: 68, z: 48.5, radius: 2.4 },
+  { id: 'sp_z1_bench_sw', kind: 'bench', name: '摸鱼长椅', x: -48, z: 86, radius: 2.4 },
+  { id: 'sp_z1_tea_courtyard', kind: 'tea_stall', name: '老广凉茶桶', x: 4, z: 72, radius: 2.4 },
+  { id: 'sp_z1_speaker_s', kind: 'speaker', name: '广场舞音响', x: 10, z: 95.5, radius: 2.5 },
+  { id: 'sp_z1_bin_s', kind: 'rummage_bin', name: '外卖回收箱', x: -20, z: 95.5, radius: 2.3 },
+  { id: 'sp_z1_bench_se', kind: 'bench', name: '歇脚石凳', x: 52, z: 92, radius: 2.4 },
+
+  // Zone 4 摸鱼·歪汇城核心广场
+  { id: 'sp_z4_hydrant_w', kind: 'hydrant', name: '消防水栓', x: -24, z: -22, radius: 2.3 },
+  { id: 'sp_z4_bounce_mid', kind: 'bounce_pad', name: '蹦迪弹簧垫', x: 17, z: -25, radius: 2.2 },
+  { id: 'sp_z4_speaker_e', kind: 'speaker', name: '歪汇广播柱', x: 38, z: -22, radius: 2.5 },
+  { id: 'sp_z4_bench_w', kind: 'bench', name: '中庭长椅', x: -3, z: -6, radius: 2.4 },
+  { id: 'sp_z4_bin_e', kind: 'rummage_bin', name: '盲盒废纸箱', x: 28, z: -4, radius: 2.3 },
+  { id: 'sp_z4_power_e', kind: 'power_box', name: '总闸配电箱', x: 64.5, z: -20, radius: 2.4 },
+  { id: 'sp_z4_tea_mid', kind: 'tea_stall', name: '歪汇试饮台', x: 2, z: -15, radius: 2.4 },
+
+  // Zone 3 泡脚双池养生苑 & 西滨河街
+  { id: 'sp_z3_bin_n', kind: 'rummage_bin', name: '搓澡更衣篮', x: -64, z: -46, radius: 2.3 },
+  { id: 'sp_z3_hydrant_w', kind: 'hydrant', name: '消防水栓', x: -92, z: -32, radius: 2.3 },
+  { id: 'sp_z3_tea_w', kind: 'tea_stall', name: '冰镇酸梅汤', x: -98, z: -10, radius: 2.4 },
+  { id: 'sp_z3_bounce_pool', kind: 'bounce_pad', name: '泳池充气跳床', x: -34, z: -32, radius: 2.2 },
+  { id: 'sp_z3_bench_s', kind: 'bench', name: '河畔休闲椅', x: -50, z: 1.5, radius: 2.4 },
+
+  // Zone 5 深夜排档夜市码头
+  { id: 'sp_z5_hydrant_n', kind: 'hydrant', name: '码头水栓', x: 94, z: -40, radius: 2.3 },
+  { id: 'sp_z5_power_mid', kind: 'power_box', name: '冷链配电箱', x: 96, z: -12, radius: 2.4 },
+  { id: 'sp_z5_speaker_n', kind: 'speaker', name: '排档喊麦喇叭', x: 120, z: -30, radius: 2.5 },
+  { id: 'sp_z5_bin_s', kind: 'rummage_bin', name: '海鲜泡沫箱', x: 122, z: 22, radius: 2.3 },
+  { id: 'sp_z5_tea_s', kind: 'tea_stall', name: '夜市解腻冻柠', x: 94, z: 52, radius: 2.4 },
+
+  // Zone 6 404 地下车库与地铁口
+  { id: 'sp_z6_bench_metro', kind: 'bench', name: '地铁候车椅', x: -74, z: -132, radius: 2.4 },
+  { id: 'sp_z6_power_n', kind: 'power_box', name: '车库高压箱', x: -22, z: -132, radius: 2.4 },
+  { id: 'sp_z6_bounce_mid', kind: 'bounce_pad', name: '废旧轮胎蹦床', x: -22, z: -102, radius: 2.2 },
+  { id: 'sp_z6_bin_e', kind: 'rummage_bin', name: '无主包裹箱', x: 22, z: -110, radius: 2.3 },
+  { id: 'sp_z6_hydrant_e', kind: 'hydrant', name: '车库水栓', x: 52, z: -132, radius: 2.3 },
+  { id: 'sp_z6_speaker_w', kind: 'speaker', name: '应急广播箱', x: -100, z: -105, radius: 2.5 },
+];
+
 // 玩家安全出生点（Zone 1 吃土南街干饭巷，前 30 秒必有顺手普通箱）
 export const SPAWN_POINTS = [
   { x: -13, z: 52.5 },

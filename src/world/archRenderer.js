@@ -201,7 +201,7 @@ export class ArchRenderer {
       ctx.fill();
     }
 
-    // 2. Lawns & garden beds
+    // 2. Lawns & garden beds (+ corner ornamental floral bushes)
     for (let i = 0; i < LAWNS.length; i++) {
       const l = LAWNS[i];
       drawWorldQuad(ctx, toPx, l.x0, l.z0, l.x1, l.z1, 0, {
@@ -211,11 +211,33 @@ export class ArchRenderer {
         wobble: 0.5,
         seed: 200 + i * 17,
       });
+      // Flower & shrub dots along lawn perimeter
+      const lw = l.x1 - l.x0;
+      const ld = l.z1 - l.z0;
+      const shrubCount = Math.max(2, Math.min(8, Math.floor((lw + ld) / 14)));
+      for (let s = 0; s < shrubCount; s++) {
+        const sx = l.x0 + 1.4 + rng() * Math.max(1, lw - 2.8);
+        const sz = (s % 2 === 0 ? l.z0 + 1.1 : l.z1 - 1.1);
+        const [bx, by] = toPx(sx, 0, sz);
+        ctx.fillStyle = isNight
+          ? (s % 2 === 0 ? '#315C50' : '#4E4B78')
+          : (s % 3 === 0 ? '#E88B98' : s % 3 === 1 ? '#F2CE6D' : '#6E9A54');
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.2 + rng() * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // 3. Roads (draw before wood/pier plazas so overlapping dock decks sit crisply on edge)
+    // 3. Roads (curb borders + asphalt + sewer manholes)
     for (let i = 0; i < ROADS.length; i++) {
       const r = ROADS[i];
+      drawWorldQuad(ctx, toPx, r.x0 - 0.55, r.z0 - 0.55, r.x1 + 0.55, r.z1 + 0.55, 0, {
+        fill: isNight ? '#3E465C' : '#D9CFB8',
+        stroke: isNight ? '#1D2234' : '#736B5E',
+        lineWidth: 0.9,
+        wobble: 0.2,
+        seed: 390 + i * 19,
+      });
       drawWorldQuad(ctx, toPx, r.x0, r.z0, r.x1, r.z1, 0, {
         fill: isNight ? '#252C3E' : isRain ? '#787E84' : '#8D897E',
         stroke: isNight ? '#161B2A' : '#4E4A43',
@@ -223,6 +245,19 @@ export class ArchRenderer {
         wobble: 0.35,
         seed: 400 + i * 19,
       });
+    }
+    // Crisp stone sidewalk curbing tiles & round street sewer grates along boulevard
+    for (let mx = -132; mx <= 108; mx += 26) {
+      for (const mz of [9.5, 26.5]) {
+        const [px, py] = toPx(mx, 0, mz);
+        ctx.fillStyle = isNight ? '#1B2233' : '#58544E';
+        ctx.strokeStyle = isNight ? '#3A4664' : '#322E2A';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(px, py, 3.2, 2.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // 4. Water basins first so overhanging boat pier jetty renders dry above water
@@ -250,6 +285,25 @@ export class ArchRenderer {
         stroke: null,
       });
       if (w.kind === 'pool') {
+        // Swimming lane lines + colorful float buoys + subtle surface ripples
+        const lanes = 3;
+        for (let ln = 1; ln <= lanes; ln++) {
+          const lx = w.x0 + ((w.x1 - w.x0) * ln) / (lanes + 1);
+          const a = toPx(lx, 0, w.z0 + 1.2);
+          const b = toPx(lx, 0, w.z1 - 1.2);
+          ctx.save();
+          ctx.strokeStyle = isNight ? 'rgba(255,215,125,0.42)' : 'rgba(255,250,235,0.72)';
+          ctx.lineWidth = 1.15;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          ctx.restore();
+          for (let f = 0; f < 4; f++) {
+            const fz = w.z0 + 2.2 + ((w.z1 - w.z0 - 4.4) * f) / 3;
+            const [fx, fy] = toPx(lx, 0, fz);
+            ctx.fillStyle = f % 2 === 0 ? '#FF7D5C' : '#FFD45E';
+            ctx.beginPath(); ctx.arc(fx, fy, 1.8, 0, Math.PI * 2); ctx.fill();
+          }
+        }
         const sx0 = (w.x0 + w.x1) * 0.5 - 2.2;
         for (let step = 0; step < 3; step++) {
           drawWorldQuad(ctx, toPx, sx0 + step * 0.3, w.z1 - 1.8 + step * 0.5, sx0 + 4.4 - step * 0.3, w.z1 - 1.35 + step * 0.5, 0, {
@@ -259,6 +313,19 @@ export class ArchRenderer {
             wobble: 0.1,
           });
         }
+      } else {
+        // Gentle water reflection strokes on pier cove
+        ctx.save();
+        ctx.strokeStyle = isNight ? 'rgba(135,215,245,0.22)' : 'rgba(245,252,255,0.42)';
+        ctx.lineWidth = 1.0;
+        for (let rx = w.x0 + 3; rx < w.x1 - 3; rx += 6.5) {
+          for (let rz = w.z0 + 3.5; rz < w.z1 - 3; rz += 7.5) {
+            const p0 = toPx(rx, 0, rz);
+            const p1 = toPx(rx + 2.6, 0, rz);
+            ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
     }
 
@@ -300,7 +367,24 @@ export class ArchRenderer {
           ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
         }
       }
-      if (p.style === 'garage') {
+      if (p.style === 'mall_plaza') {
+        // Terracotta compass emblem rings baked into plaza stone
+        const [mx, my] = toPx((p.x0 + p.x1) * 0.5, 0, (p.z0 + p.z1) * 0.5);
+        ctx.strokeStyle = isNight ? 'rgba(255,212,130,0.22)' : 'rgba(176,118,68,0.28)';
+        ctx.lineWidth = 1.4;
+        for (const rPx of [18, 34]) {
+          ctx.beginPath();
+          ctx.ellipse(mx, my, rPx, rPx * 0.56, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (p.style === 'wood_deck' && p.z1 > 80) {
+        // Pier mooring bollards along dock edge
+        for (let bx = p.x0 + 3; bx <= p.x1 - 3; bx += 8) {
+          const [px, py] = toPx(bx, 0, p.z1 - 0.8);
+          ctx.fillStyle = isNight ? '#5A4A3E' : '#6A4E36';
+          ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (p.style === 'garage') {
         // Hazard yellow border stripe inside 404 Garage
         drawWorldQuad(ctx, toPx, p.x0 + 1.5, p.z1 - 2.2, p.x1 - 1.5, p.z1 - 1.2, 0, {
           fill: isNight ? 'rgba(245, 194, 66, 0.35)' : 'rgba(229, 155, 32, 0.45)',
@@ -310,7 +394,7 @@ export class ArchRenderer {
       ctx.restore();
     }
 
-    // 6. Boulevard central median & 5 crisp white zebra crossings (drawn on top of road surface)
+    // 6. Boulevard central median, lane directional chevrons, yellow intersection boxes & 5 crisp white zebra crossings
     drawWorldQuad(ctx, toPx, -144, 17.55, 118, 18.45, 0, {
       fill: isNight ? '#2A4A44' : '#96B076',
       stroke: isNight ? '#1B2E31' : '#586A45',
@@ -326,6 +410,25 @@ export class ArchRenderer {
       const a = toPx(-143, 0, lz);
       const b = toPx(117, 0, lz);
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // White directional arrows painted on westbound (north) and eastbound (south) lanes
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = isNight ? 'rgba(245,235,205,0.45)' : 'rgba(251,247,236,0.78)';
+    for (const ax of [-108, -62, -16, 32, 82]) {
+      for (const [az, dir] of [[14.0, -1], [22.2, 1]]) {
+        const pTail = toPx(ax - dir * 2.2, 0, az);
+        const pTip = toPx(ax + dir * 2.2, 0, az);
+        const pWingL = toPx(ax + dir * 0.9, 0, az - 0.8);
+        const pWingR = toPx(ax + dir * 0.9, 0, az + 0.8);
+        ctx.beginPath();
+        ctx.moveTo(pTail[0], pTail[1]);
+        ctx.lineTo(pTip[0], pTip[1]);
+        ctx.moveTo(pWingL[0], pWingL[1]);
+        ctx.lineTo(pTip[0], pTip[1]);
+        ctx.lineTo(pWingR[0], pWingR[1]);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
@@ -582,6 +685,32 @@ export class ArchRenderer {
           inkPoly(ctx, polyScreenPts([
             [wx0, wy0, b.z1], [wx1, wy0, b.z1], [wx1, wy1, b.z1], [wx0, wy1, b.z1],
           ], toPx), { fill: wFill, stroke: ink, lineWidth: 0.9, wobble: 0.15, seed: seed + fl * 19 + c });
+
+          // Window sill lip & crisp diagonal glass glare highlight
+          const sillL = toPx(wx0 - 0.08, wy0 - 0.12, b.z1 + 0.05);
+          const sillR = toPx(wx1 + 0.08, wy0 - 0.12, b.z1 + 0.05);
+          ctx.strokeStyle = isNight ? '#44516D' : '#EFE7D4';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(sillL[0], sillL[1]); ctx.lineTo(sillR[0], sillR[1]); ctx.stroke();
+
+          if (!lit) {
+            const gA = toPx(wx0 + 0.18, wy1 - 0.2, b.z1 + 0.03);
+            const gB = toPx(wx1 - 0.25, wy0 + 0.25, b.z1 + 0.03);
+            ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath(); ctx.moveTo(gA[0], gA[1]); ctx.lineTo(gB[0], gB[1]); ctx.stroke();
+          }
+
+          // Mounted Lingnan exterior AC unit under select residential/arcade upper windows
+          if (fl >= 1 && !b.style.startsWith('mall') && rng() < 0.34) {
+            inkPoly(ctx, polyScreenPts([
+              [wx1 - 0.72, wy0 - 0.78, b.z1 + 0.05], [wx1 - 0.06, wy0 - 0.78, b.z1 + 0.05],
+              [wx1 - 0.06, wy0 - 0.24, b.z1 + 0.05], [wx1 - 0.72, wy0 - 0.24, b.z1 + 0.05],
+            ], toPx), { fill: isNight ? '#6E788E' : '#EAE4D7', stroke: ink, lineWidth: 0.7, wobble: 0.08 });
+            const [fcx, fcy] = toPx(wx1 - 0.48, wy0 - 0.51, b.z1 + 0.07);
+            ctx.fillStyle = isNight ? '#2B3242' : '#4C535D';
+            ctx.beginPath(); ctx.arc(fcx, fcy, Math.max(1.2, effPpm * 0.14), 0, Math.PI * 2); ctx.fill();
+          }
         }
       }
 
@@ -742,6 +871,27 @@ export class ArchRenderer {
             [hx + 3, b.h + 1.5, b.z0 + 7], [hx, b.h + 1.5, b.z0 + 7],
           ], toPx), { fill: '#CFD5DC', stroke: ink, lineWidth: 0.9 });
         }
+      }
+
+      // Stainless-steel Lingnan rooftop water tank on select utility & mall buildings
+      if (!b.roofGarden && !b.cinemaCrown && widthX >= 8 && depthZ >= 8 && idx % 2 === 1) {
+        const tx = b.x0 + 2.6;
+        const tz = b.z0 + 3.0;
+        const [tBotX, tBotY] = toPx(tx, b.h, tz);
+        const [tTopX, tTopY] = toPx(tx, b.h + 2.2, tz);
+        const tr = Math.max(3, effPpm * 0.95);
+        ctx.fillStyle = isNight ? '#5C6C86' : '#CBD3DC';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.rect(tTopX - tr, tTopY, tr * 2, tBotY - tTopY);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isNight ? '#7587A3' : '#E5ECF2';
+        ctx.beginPath();
+        ctx.ellipse(tTopX, tTopY, tr, tr * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
       if (b.cinemaCrown) {
@@ -1093,14 +1243,15 @@ export class ArchRenderer {
   /**
    * Draw hand-inked subtropical Guangdong tree (kapok / bauhinia / palm / banyan).
    */
-  drawTree(ctx, cam, tree, elapsed) {
+  drawTree(ctx, cam, tree, elapsed, state = null) {
     const base = cam.worldToScreen(tree.x, 0, tree.z);
     const rad = tree.r * cam.zoom;
     if (base.sx + rad * 2 < 0 || base.sx - rad * 2 > cam.viewW || base.sy + rad * 2 < 0 || base.sy - rad * 3 > cam.viewH) {
       return;
     }
 
-    const sway = Math.sin(elapsed * 1.9 + tree.x * 0.3 + tree.z * 0.2) * (this.mode === 'rain' ? 2.4 : 1.1);
+    const shake = state?.shakeTimer > 0 ? Math.sin(elapsed * 42) * state.shakeTimer * 4.5 : 0;
+    const sway = Math.sin(elapsed * 1.9 + tree.x * 0.3 + tree.z * 0.2) * (this.mode === 'rain' ? 2.4 : 1.1) + shake;
     const isNight = this.mode === 'nianli';
     const ink = isNight ? '#151B2E' : '#231E16';
     const trunkH = (tree.kind === 'palm' ? 4.6 : 3.2) * cam.zoom;
@@ -1157,16 +1308,30 @@ export class ArchRenderer {
         ctx.stroke();
       }
     }
+    if (state && !state.looted) {
+      const glintAlpha = 0.35 + Math.sin(elapsed * 4 + tree.x) * 0.25;
+      ctx.fillStyle = `rgba(255, 224, 110, ${glintAlpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(cx + rad * 0.28, cy - rad * 0.42, Math.max(2, cam.zoom * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  drawUmbrella(ctx, cam, u) {
+  drawUmbrella(ctx, cam, u, state = null) {
     const base = cam.worldToScreen(u.x, 0, u.z);
     if (base.sx < -40 || base.sx > cam.viewW + 40 || base.sy < -40 || base.sy > cam.viewH + 40) return;
-    const poleH = 2.4 * cam.zoom;
-    const r = (this.mode === 'rain' ? 0.55 : 1.75) * cam.zoom;
+    const isCollapsed = state ? Boolean(state.collapsed) : (this.mode === 'rain');
+    const popBump = state?.popTimer > 0 ? Math.sin(state.popTimer * Math.PI * 3) * 0.18 : 0;
+    const poleH = (2.4 + popBump * 0.8) * cam.zoom;
+    const r = ((isCollapsed ? 0.52 : 1.75) * (1 + popBump)) * cam.zoom;
     const ink = this.mode === 'nianli' ? '#151B2E' : '#231E16';
     ctx.save();
+    ctx.fillStyle = this.mode === 'nianli' ? 'rgba(10,14,28,0.3)' : 'rgba(65,83,143,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(base.sx - r * 0.25, base.sy, r * 0.72, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.strokeStyle = '#5B4938';
     ctx.lineWidth = Math.max(1.5, cam.zoom * 0.16);
     ctx.beginPath(); ctx.moveTo(base.sx, base.sy); ctx.lineTo(base.sx, base.sy - poleH); ctx.stroke();
@@ -1179,10 +1344,17 @@ export class ArchRenderer {
     ctx.fill();
     ctx.stroke();
 
-    if (this.mode !== 'rain') {
+    if (!isCollapsed) {
       ctx.fillStyle = '#FBF7EC';
+      for (let w = 0; w < 4; w++) {
+        ctx.beginPath();
+        ctx.moveTo(base.sx, base.sy - poleH);
+        ctx.ellipse(base.sx, base.sy - poleH, r * 0.94, r * 0.56, 0, w * Math.PI * 0.5, w * Math.PI * 0.5 + Math.PI * 0.24);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.beginPath();
-      ctx.ellipse(base.sx, base.sy - poleH - r * 0.06, r * 0.48, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(base.sx, base.sy - poleH - r * 0.06, r * 0.42, r * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1251,12 +1423,15 @@ export class ArchRenderer {
   drawWeatherOverlay(ctx, cam, dt, elapsed, weatherState = null) {
     const phase = weatherState?.phase || (this.mode === 'rain' ? 'shower' : this.mode === 'nianli' ? 'night' : 'clear');
     const rainPower = weatherState?.rainPower ?? (this.mode === 'rain' ? 0.85 : 0);
+    const isMobile = this.renderProfile === 'mobile';
 
     // Spring kapok/bauhinia petals drift in clear / breeze_petals weather
     if (this.mode === 'spring' && (phase === 'clear' || phase === 'breeze_petals')) {
       const windMult = phase === 'breeze_petals' ? 1.85 : 0.85;
+      const petalCap = isMobile ? Math.ceil(this.petals.length * 0.58) : this.petals.length;
       ctx.save();
-      for (const pt of this.petals) {
+      for (let i = 0; i < petalCap; i++) {
+        const pt = this.petals[i];
         pt.x += dt * pt.vx * windMult;
         pt.y += dt * pt.vy * (0.9 + Math.sin(elapsed * 2 + pt.phase) * 0.25);
         if (pt.y > 1.05) { pt.y = -0.04; pt.x = Math.random() * 1.15; }
@@ -1281,7 +1456,7 @@ export class ArchRenderer {
       ctx.strokeStyle = phase === 'storm' ? 'rgba(218, 240, 255, 0.64)' : 'rgba(218, 236, 245, 0.48)';
       ctx.lineWidth = phase === 'storm' ? 1.45 : 1.15;
       ctx.lineCap = 'round';
-      const activeCount = Math.floor(this.rainDrops.length * Math.min(1, rainPower));
+      const activeCount = Math.floor(this.rainDrops.length * Math.min(1, rainPower) * (isMobile ? 0.55 : 1));
       for (let i = 0; i < activeCount; i++) {
         const drop = this.rainDrops[i];
         drop.x -= dt * drop.speed * (phase === 'storm' ? 0.24 : 0.16);
@@ -1326,13 +1501,24 @@ export class ArchRenderer {
         const p = cam.worldToScreen(wx, 0.5, wz);
         const rr = rM * cam.zoom * (0.95 + Math.sin(elapsed * 2.5 + wx) * 0.05);
         if (p.sx + rr < 0 || p.sx - rr > cam.viewW || p.sy + rr < 0 || p.sy - rr > cam.viewH) continue;
-        const g = ctx.createRadialGradient(p.sx, p.sy, 2, p.sx, p.sy, rr);
-        g.addColorStop(0, col);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(p.sx, p.sy, rr, rr * 0.62, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (isMobile) {
+          ctx.fillStyle = col.replace(/[\d.]+\)$/, '0.14)');
+          ctx.beginPath();
+          ctx.ellipse(p.sx, p.sy, rr, rr * 0.62, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.ellipse(p.sx, p.sy, rr * 0.45, rr * 0.28, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const g = ctx.createRadialGradient(p.sx, p.sy, 2, p.sx, p.sy, rr);
+          g.addColorStop(0, col);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(p.sx, p.sy, rr, rr * 0.62, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Dynamic tactical flashlight cone in front of player

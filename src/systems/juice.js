@@ -225,8 +225,18 @@ export class JuiceSystem {
 
   _projectFloater(item, cam) {
     const p = cam.worldToScreen(item.wx, item.wy, item.wz);
-    item.el.style.left = `${p.sx.toFixed(1)}px`;
-    item.el.style.top = `${p.sy.toFixed(1)}px`;
+    const shortLand = !cam.isPortrait && cam.viewH <= 440;
+    const minY = shortLand ? 54 : cam.isPortrait ? 92 : 66;
+    const maxY = shortLand ? cam.viewH - 44 : cam.viewH - 34;
+    if (p.sx < 18 || p.sx > cam.viewW - 18 || p.sy < minY - 26 || p.sy > maxY + 24) {
+      item.el.style.display = 'none';
+      return;
+    }
+    item.el.style.display = '';
+    const clampX = Math.max(46, Math.min(cam.viewW - 46, p.sx));
+    const clampY = Math.max(minY, Math.min(maxY, p.sy));
+    item.el.style.left = `${clampX.toFixed(1)}px`;
+    item.el.style.top = `${clampY.toFixed(1)}px`;
   }
 
   step(rawDt, cam, isPlaying) {

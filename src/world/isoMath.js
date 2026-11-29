@@ -102,8 +102,13 @@ export class IsoCamera {
       this.baseCombatZoom = Math.max(8.0, Math.min(9.8, this.viewW * 0.022));
       this.anchorYRatio = 0.435;
       this.overviewZoom = Math.min((this.viewW * 0.90) / spanW, (this.viewH * 0.62) / spanH);
+    } else if (this.viewH <= 440) {
+      // Short mobile landscape (e.g. WeChat 844x300~390): scale zoom cleanly to visible height so buildings aren't cropped
+      this.baseCombatZoom = Math.max(7.2, Math.min(10.4, this.viewH * 0.0265));
+      this.anchorYRatio = 0.50;
+      this.overviewZoom = Math.min((this.viewW * 0.80) / spanW, (this.viewH * 0.76) / spanH);
     } else {
-      // Keep Milk Frog clear & bold on both 844x390 mobile landscape and 1280x720+ desktop
+      // Desktop & tall landscape
       this.baseCombatZoom = Math.max(10.8, Math.min(16.2, minDim * 0.0225));
       this.anchorYRatio = 0.52;
       // Overview fits the full 300m x 300m tilted block cleanly with safe margins
